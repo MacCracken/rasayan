@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The reference MCP answers for M0 probe 6 (port plan §2.8, §4 step 9; compared with bote 3.8.15 by
+"""The reference MCP answers for M0 probe 6 (port plan §2.8, §4 step 9; compared with the Cyrius bote by
 scripts/probes/p6_bote.cyr and scripts/probes/p6_compare.py).
 
     python3 -I -B scripts/probes/probe_mcp.py [<out dir>]     # default build/probe-mcp

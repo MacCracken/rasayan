@@ -69,4 +69,5 @@ milestone part at a time:
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under GPL-3.0.
+By contributing, you agree that your contributions will be licensed under GPL-3.0-only (version 3 of the
+License only).

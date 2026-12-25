@@ -1,5 +1,11 @@
 <!-- Draft addendum: appended to bayan/docs/development/issues/2026-11-11-no-serde-compatible-shortest-f64-printer.md -->
 
+**Status:** ✅ **RESOLVED** in bayan 1.11.2, and cyrius 6.7.23 for the stdlib module (closed here with rasayan 2.1.0).
+
+**How it was closed.** The printer is in the stdlib as `lib/float_text.cyr`: `fmt_float_serde_buf` writes serde_json's
+text and `fmt_float_display_buf` Rust's `{}`. rasayan 2.1.0 uses both, and its copy (`src/fmtf.cyr`) and the script
+that wrote it are gone. The golden JSON rows and probe 11's comparison pass on them unchanged.
+
 ## Also needed: rasayan (2026-11-16, bayan 1.11.1)
 
 rasayan writes serde_json's text byte for byte (its ADR 0004). Its M0 probe 11 (`rasayan/docs/development/

@@ -8,7 +8,7 @@
 # result.
 fn main() {
     alloc_init();
-    var e: f64 = _ry_cr_exp(1.0);
+    var e: f64 = ganita_f64_exp_cr(1.0);
     var bits = 0;
     store64(&bits, e);
     print("core ", 5);

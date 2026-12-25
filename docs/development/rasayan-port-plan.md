@@ -11,6 +11,10 @@
 >
 > ▶ **Start on Cyrius 6.7.18**, after 1.2.0 is tagged (M0 step 0).
 >
+> **The port is done** (2.0.0, 2026-11-18). This plan keeps the versions and the workarounds the port was made with.
+> Every open toolchain issue in §2.9 and §2.10 has since been fixed, and rasayan 2.1.0 uses the stdlib where this
+> plan vendors a copy (`src/mathx_data.cyr`, `src/fmtf.cyr`, `_ry_cr_*`, `_ry_min`): [state.md](state.md).
+>
 > 🟡 **Status:** planned 2026-11-16. The maintainer **accepted P1–P9** (§0.2) the same day; ADR 0001
 > records them. 1.2.0 is tagged (`adadf54`); **M0 is done** (parts 1–3b: steps 0–10, `scripts/gates.sh` green); **M1
 > is done** (error, guard, integrate; logging; the JSON writers and readers); **M2 is done** (enzyme, membrane, signal,
@@ -29,7 +33,7 @@
 | Cyrius toolchain | **6.7.18** (installed, latest) | `~/.cyrius/current` |
 | Cyrius libraries | **math** (f64 ops, `F64_*`); **mathx** vendored from ushma (P4); **sakshi 2.5.10** + **log**; **bayan 1.11.1** (JSON); **bote 3.8.15** (`[lib.mcp]`); **sandhi 1.13.7** + tls companions (`[lib.ai]`); **io** (`getenv`); result, vec, fnptr, alloc arenas | `~/.cyrius/lib`, sibling repos |
 | Oracle's math | Rust **std** → host **glibc 2.44**: `powf` (6 call sites), `sqrt` (3), `exp` (2), `ln` (2), `powi` (2), `exp_m1` (1, the integrators' large-step branch), `ceil` (3); `min`/`max`/`clamp` (62, NaN semantics load-bearing, §2.9). No `mul_add`, no trig | `grep` of non-test `src/` |
-| Services `ai` talks to | **hoosh 2.12.3** (Cyrius) — API checked at M0 probe 7 (P8) | `/home/macro/Repos/hoosh` |
+| Services `ai` talks to | **hoosh 2.12.3** (Cyrius) — API checked at M0 probe 7 (P8) | the `hoosh` repository |
 | Dependents | **sharira 1.1.0** (Rust, optional `bioenergetics` → `rasayan = "1"`), **mastishk 1.1.0** (Rust, optional `biochemistry` → `rasayan = "1"`); kiran (no local repo). crates.io reverse dependencies checked at M0 step 0. **No Cyrius consumer yet.** | `~/Repos/*/Cargo.toml` |
 | Target | rasayan **2.0.0**, Cyrius | this document |
 
@@ -63,7 +67,7 @@
 
 ## 1. References
 
-- **Cyrius 6.7.18** (`/home/macro/Repos/cyrius`): `docs/guides/cyrius-guide.md`,
+- **Cyrius 6.7.18** (the `cyrius` repository): `docs/guides/cyrius-guide.md`,
   `docs/stdlib-modules.md`, `docs/stdlib-reference.md`, `docs/development/ecosystem-migration.md`,
   `docs/development/issues/` (open issues, §2.10).
 - **Process models** (method only):

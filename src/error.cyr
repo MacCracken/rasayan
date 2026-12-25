@@ -82,9 +82,9 @@ fn ry_error_message(code): cstring {
 
 # ── the failure events (Rust's Display, ADR 0002 row 1) ──
 
-# A str_builder over a caller's stack buffer: header `hdr` (24 bytes: buf, len, cap) on `buf` of `cap` bytes. It grows
-# onto the heap only past `cap`, as any str_builder does; the event and failure texts are written with _ry_sb_fit,
-# which never grows it.
+# A text under construction in a caller's stack buffer: header `hdr` (24 bytes: buffer, length, capacity) on `buf` of
+# `cap` bytes, as the event and failure texts are built. Only _ry_sb_fit and the helpers on it write it. It is no
+# str_builder (lib/str.cyr's header is longer), so no str_builder_* function may take it.
 fn _ry_sb_on(hdr, buf, cap): i64 {
     store64(hdr, buf);
     store64(hdr + 8, 0);
@@ -98,34 +98,38 @@ fn _ry_sb_on(hdr, buf, cap): i64 {
 # onto the never-freed heap for an extreme value, and a refused grow exits the process.
 const _RY_EV_CAP = 2048;
 
-# Appends the n bytes at p to builder sb as far as its capacity allows, never growing it: an event is built on a frame
-# buffer, and a text field from the caller (a model name, a pathway name) can be any length, so a text past the
-# capacity is cut there.
+# Appends the n bytes at p to text sb as far as its capacity allows: a text field from the caller (a model name, a
+# pathway name) can be any length, so a text past the capacity is cut there.
 fn _ry_sb_fit(sb, p, n) {
     var len = load64(sb + 8);
     var m = load64(sb + 16) - len;
     if (n < m) { m = n; }
-    var buf = load64(sb) + len;
-    var i = 0;
-    while (i < m) {
-        store8(buf + i, load8(p + i));
-        i = i + 1;
+    if (m > 0) {
+        memcpy(load64(sb) + len, p, m);
+        store64(sb + 8, len + m);
     }
-    if (m > 0) { store64(sb + 8, len + m); }
     return 0;
 }
 
-# ── memory ──
+# Appends the C string `s` (_ry_sb_fit).
+fn _ry_sb_cstr(sb, s) {
+    _ry_sb_fit(sb, s, strlen(s));
+    return 0;
+}
 
-# Zeroes the `words` 8-byte words at `w`. The stdlib's memset stores a byte at a time (about 1.4 ns a byte; a
-# 536-byte network tick 2 µs against this loop's 70 ns), and every record rasayan zeroes is a whole number of words, so
-# a record is cleared as `_ry_zero_words(out, sizeof(T) / 8)`: all-zero bits are +0.0 and 0, as memset gives.
-fn _ry_zero_words(w, words) {
-    var k = 0;
-    while (k < words) {
-        store64(w + 8 * k, 0);
-        k = k + 1;
-    }
+# Appends x as Rust's `{}` writes it (_ry_sb_fit), from a frame buffer of the longest Display form, 327 bytes.
+fn _ry_sb_f64(sb, x: f64) {
+    var t[328];
+    var n = fmt_float_display_buf(x, &t);
+    _ry_sb_fit(sb, &t, n);
+    return 0;
+}
+
+# Appends the integer `n` in decimal (_ry_sb_fit).
+fn _ry_sb_int(sb, n) {
+    var t[24];
+    var k = fmt_int_buf(n, &t);
+    _ry_sb_fit(sb, &t, k);
     return 0;
 }
 
@@ -133,25 +137,25 @@ fn _ry_zero_words(w, words) {
 # (RY_ERR_NON_FINITE), `concentration out of range: <name> = <value> (must be >= 0)` (RY_ERR_NEGATIVE_CONCENTRATION),
 # or `invalid parameter: <name> = <value> (<reason><min>)` (RY_ERR_INVALID_PARAMETER), where `<min>` is the bound in
 # Display form when `has_min` is 1 (guard's `must be >= {min}`) and nothing otherwise. `name` and `reason` are C
-# strings; a value is written as Rust's `{}` writes it (`_ry_fmt_f64_display`).
+# strings; a value is written as Rust's `{}` writes it (`_ry_sb_f64`).
 fn _ry_error_display_f(sb, code, name, value: f64, reason, has_min, min: f64) {
     if (code == RY_ERR_NEGATIVE_CONCENTRATION) {
-        str_builder_add_cstr(sb, "concentration out of range: ");
+        _ry_sb_cstr(sb, "concentration out of range: ");
     } elif (code == RY_ERR_INVALID_PARAMETER) {
-        str_builder_add_cstr(sb, "invalid parameter: ");
+        _ry_sb_cstr(sb, "invalid parameter: ");
     } else {
-        str_builder_add_cstr(sb, "non-finite value: ");
+        _ry_sb_cstr(sb, "non-finite value: ");
     }
-    str_builder_add_cstr(sb, name);
-    str_builder_add_cstr(sb, " = ");
-    _ry_fmt_f64_display(sb, value);
+    _ry_sb_cstr(sb, name);
+    _ry_sb_cstr(sb, " = ");
+    _ry_sb_f64(sb, value);
     if (code == RY_ERR_NEGATIVE_CONCENTRATION) {
-        str_builder_add_cstr(sb, " (must be >= 0)");
+        _ry_sb_cstr(sb, " (must be >= 0)");
     } elif (code == RY_ERR_INVALID_PARAMETER) {
-        str_builder_add_cstr(sb, " (");
-        str_builder_add_cstr(sb, reason);
-        if (has_min == 1) { _ry_fmt_f64_display(sb, min); }
-        str_builder_putc(sb, 41);
+        _ry_sb_cstr(sb, " (");
+        _ry_sb_cstr(sb, reason);
+        if (has_min == 1) { _ry_sb_f64(sb, min); }
+        _ry_sb_cstr(sb, ")");
     }
     return 0;
 }
@@ -183,9 +187,8 @@ fn _ry_fail_text(code, p, n): i64 {
         var hdr[24];
         var buf[_RY_EV_CAP];
         var sb = _ry_sb_on(&hdr, &buf, _RY_EV_CAP);
-        var m = ry_error_message(code);
-        _ry_sb_fit(sb, m, strlen(m));
-        _ry_sb_fit(sb, ": ", 2);
+        _ry_sb_cstr(sb, ry_error_message(code));
+        _ry_sb_cstr(sb, ": ");
         _ry_sb_fit(sb, p, n);
         sakshi_debug(load64(sb), load64(sb + 8));
     }

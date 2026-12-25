@@ -1,7 +1,12 @@
 # sha256.cyr — FIPS 180-4 SHA-256 implementation
-# All arithmetic masked to 32 bits. Working state is per-call
-# (function-local) so concurrent workers don't race; the round
+# 32-bit words held in i64 slots (high 32 bits zero). Working state is
+# per-call (function-local) so concurrent workers don't race; the round
 # constants K[0..63] are read-only after init and remain shared.
+#
+# The rotr32 / shr32 / sha256_ch / sha256_maj / sha256_bsig* / sha256_ssig*
+# helpers below are the reference definitions (FIPS 180-4 §3.2, §4.1.2) and
+# stay public; since 3.14.1 the compression no longer calls them — it inlines
+# the same functions (see `_sha256_compress`).
 #
 # Historical note: 2.x and 3.0–3.2 lifted the round state into
 # module globals as a cycc 3 local-clobbering workaround
@@ -10,8 +15,8 @@
 # preserves locals across the helper calls, unblocking the
 # refactor and the mutex-drop on the parallel-verify path.
 #
-# `sha256_transform` dispatches to the SHA-NI hardware path via
-# `sha_ni_available()` / `sha256_transform_ni()`; pull the dispatch
+# `_sigil_sha256_blocks` dispatches to the SHA-NI hardware path via
+# `sha_ni_available()` / `_sha_ni_blocks()`; pull the dispatch
 # infrastructure in so single-file consumers (test harnesses that
 # include only `src/sha256.cyr`) link cleanly.
 
@@ -19,7 +24,7 @@
 include "src/sha_ni.cyr"
 #endif
 
-var MASK32 = 0xFFFFFFFF;
+const MASK32 = 0xFFFFFFFF;
 
 # ================================================================
 # Bitwise helpers (32-bit)
@@ -77,7 +82,15 @@ fn sha256_ssig1(x): i64 {
 var _sha256_K = 0;
 var _sha256_inited = 0;   # 0 / 1 building / 2 published (_sigil_once_*)
 
-# Lazily allocates and fills the 64-entry SHA-256 round-constant table
+# The 64 round constants' storage. Static, so the table has no allocation
+# that can be refused (3.14.1, audit HASHKDF-10: the bump alloc was
+# unchecked and a refusal stored through address 0). Returning an error
+# instead would not have been fail-closed: the RFC 6979 HMAC_DRBG
+# (src/ecdsa_sign.cyr) and Ed25519 key expansion ignore the hash's return,
+# and a zero digest there is a public nonce or scalar.
+var _sha256_Kt[512];
+
+# Lazily fills the 64-entry SHA-256 round-constant table
 # K[0..63] (FIPS 180-4 §4.2.2). Idempotent — runs the fill once per
 # process; subsequent calls return immediately. Thread-safe since 3.13.6:
 # concurrent first callers wait for one fill. Returns 0.
@@ -85,7 +98,7 @@ fn sha256_global_init(): i64 {
     if (atomic_load(&_sha256_inited) == 2) { return _sigil_once_acquired(); }
     if (_sigil_once_claim(&_sha256_inited) == 0) { return 0; }
 
-    _sha256_K = alloc(512);
+    _sha256_K = &_sha256_Kt;
     store64(_sha256_K + 0, 0x428a2f98);
     store64(_sha256_K + 8, 0x71374491);
     store64(_sha256_K + 16, 0xb5c0fbcf);
@@ -165,22 +178,24 @@ fn sha256_global_init(): i64 {
 #   +136 total_len (8 bytes)
 
 # Allocates a 144-byte SHA-256 context from the freelist and seeds it
-# with the FIPS 180-4 initial hash values. Returns the context pointer;
-# free with fl_free after sha256_finalize.
+# with the FIPS 180-4 initial hash values. Returns the context pointer
+# (free with fl_free after sha256_finalize), or 0 when fl_alloc refused
+# (3.14.1: the refused block used to be initialised through address 0).
 fn sha256_init(): i64 {
     var ctx = fl_alloc(144);
+    if (ctx == 0) { return 0; }
     return sha256_init_into(ctx);
 }
 
 # Alloc-free variant of sha256_init (3.2.0). Initialises an
 # existing 144-byte context buffer with the FIPS 180-4 §5.3.3
 # initial hash values and zeroes the block buffer + counters.
-# Caller MUST size `ctx` to at least 144 bytes.
+# Caller MUST size `ctx` to at least 144 bytes. Returns `ctx`.
 #
 # Used by `hash_file_into` and the parallel-batch worker scratch
-# so a SHA-256 streaming hash can run without touching the
-# freelist allocator — `fl_alloc` mutates shared state and is
-# unsafe under concurrent fan-out (CLAUDE.md quirk #7).
+# so a SHA-256 streaming hash can run on a caller's buffer with no
+# allocator call. (fl_alloc itself is thread-safe since cyrius 6.5.19,
+# CLAUDE.md quirk #7; this stays the allocation-free path.)
 fn sha256_init_into(ctx): i64 {
     sha256_global_init();
     store64(ctx, 0x6a09e667);
@@ -198,110 +213,172 @@ fn sha256_init_into(ctx): i64 {
 }
 
 # ================================================================
-# Compression function — per-call working state (3.3 refactor)
+# Compression function — per-call working state
 # ================================================================
-# All working state (a..hv, t1, t2, i, W) lives in function-local
-# variables. The pre-3.3 module-global pattern was a cycc 3
-# local-clobbering workaround that the cycc 6.0.1 codegen no
-# longer needs; verified by tests/tcyr/sha256_locals_probe.tcyr
-# against published FIPS 180-2 vectors and multi-block cross-
-# check against the reference path.
-#
-# Concurrency consequence: this function is now race-free across
-# threads, which unblocks dropping the _sigil_batch_mutex on the
-# parallel-verify hot path. Read-only globals (_sha256_K) remain
-# shared and safe under concurrent read.
+# All working state (a..h, t1, t2, x, W) lives in function-local
+# variables (3.3; verified then by tests/tcyr/sha256_locals_probe.tcyr).
+# Read-only globals (_sha256_K) are shared and safe under concurrent read.
 
-# Compresses one 64-byte message block held in `ctx`'s block buffer
+# Compresses the 64-byte block at `blk` into the hash state h0..h7 at `st`
+# (+0..+56; 32-bit words in 8-byte slots), FIPS 180-4 §6.2.2, 64 rounds, in
+# software. `blk` may be the caller's data (sha256_update compresses whole input
+# blocks in place) or a context's own buffer (+64). Returns 0.
+#
+# 3.14.1 — the 3.14.0 SHA-512 rewrite, applied to SHA-256 (HASHKDF-8). The round
+# loop made about 700 function calls per block (`sha256_bsig0/1`, `sha256_ch`,
+# `sha256_maj`, each calling `rotr32`) and read the block a byte at a time. Now:
+#   - W[0..15] come two per 8-byte load, byte-swapped within each 32-bit half;
+#   - a 32-bit rotation is a shift of the word duplicated into both halves of a
+#     64-bit value, x = w | (w << 32): ROTR^n(w) is the low 32 bits of x >> n.
+#     The sigmas are left unmasked — their high 32 bits are garbage, but additions
+#     only carry upward, so the low 32 bits of every sum are exact; the two words
+#     each round produces are masked, which keeps a..h clean for the next round;
+#   - Ch is `g ^ (e & (f ^ g))` and Maj `(a & b) | (c & (a | b))` (identities);
+#   - eight rounds are unrolled per loop trip, so the working variables rotate by
+#     name instead of by eight moves.
+# The message schedule W is wiped before return (3.14.1, HASHKDF-6, the
+# maintainer's decision K: per call, as `_sha512_compress` has since 3.13.1):
+# W[0..15] is the block itself — K' ^ ipad under HMAC, an inner hash, HMAC_DRBG
+# material under RFC 6979 signing. The working-variable scalars are not wiped
+# here (roadmap, "SHA working-variable residue").
+# No branch and no table index depends on the block or the state: the loops run on
+# public counters and K is indexed by round.
+fn _sha256_compress(st, blk): i64 {
+    var W[512];            # 64 words x 8 bytes
+    var wp = &W;
+
+    # W[0..15]: the block's big-endian words, two per load.
+    var i = 0;
+    while (i < 64) {
+        var y = load64(blk + i);
+        y = ((y & 0x00FF00FF00FF00FF) << 8) | ((y >> 8) & 0x00FF00FF00FF00FF);
+        y = ((y & 0x0000FFFF0000FFFF) << 16) | ((y >> 16) & 0x0000FFFF0000FFFF);
+        store64(wp + i * 2, y & 0xFFFFFFFF);
+        store64(wp + i * 2 + 8, y >> 32);
+        i = i + 8;
+    }
+
+    # W[16..63] = ssig1(W[t-2]) + W[t-7] + ssig0(W[t-15]) + W[t-16]  (mod 2^32).
+    i = 128;
+    while (i < 512) {
+        var w15 = load64(wp + i - 120);
+        var w2 = load64(wp + i - 16);
+        var x15 = w15 | (w15 << 32);
+        var x2 = w2 | (w2 << 32);
+        store64(wp + i, (load64(wp + i - 128) + ((x15 >> 7) ^ (x15 >> 18) ^ (w15 >> 3))
+            + load64(wp + i - 56) + ((x2 >> 17) ^ (x2 >> 19) ^ (w2 >> 10))) & 0xFFFFFFFF);
+        i = i + 8;
+    }
+
+    var a = load64(st);
+    var b = load64(st + 8);
+    var c = load64(st + 16);
+    var d = load64(st + 24);
+    var e = load64(st + 32);
+    var f = load64(st + 40);
+    var g = load64(st + 48);
+    var h = load64(st + 56);
+    var t1 = 0;
+    var t2 = 0;
+    var x = 0;
+    var kp = _sha256_K;
+    var kend = _sha256_K + 512;
+
+    # 64 rounds, eight per trip: after eight the roles are back where they started.
+    while (kp < kend) {
+        x = e | (e << 32);
+        t1 = h + ((x >> 6) ^ (x >> 11) ^ (x >> 25)) + (g ^ (e & (f ^ g)))
+        + load64(kp + 0) + load64(wp + 0);
+        x = a | (a << 32);
+        t2 = ((x >> 2) ^ (x >> 13) ^ (x >> 22)) + ((a & b) | (c & (a | b)));
+        d = (d + t1) & 0xFFFFFFFF;
+        h = (t1 + t2) & 0xFFFFFFFF;
+        x = d | (d << 32);
+        t1 = g + ((x >> 6) ^ (x >> 11) ^ (x >> 25)) + (f ^ (d & (e ^ f)))
+        + load64(kp + 8) + load64(wp + 8);
+        x = h | (h << 32);
+        t2 = ((x >> 2) ^ (x >> 13) ^ (x >> 22)) + ((h & a) | (b & (h | a)));
+        c = (c + t1) & 0xFFFFFFFF;
+        g = (t1 + t2) & 0xFFFFFFFF;
+        x = c | (c << 32);
+        t1 = f + ((x >> 6) ^ (x >> 11) ^ (x >> 25)) + (e ^ (c & (d ^ e)))
+        + load64(kp + 16) + load64(wp + 16);
+        x = g | (g << 32);
+        t2 = ((x >> 2) ^ (x >> 13) ^ (x >> 22)) + ((g & h) | (a & (g | h)));
+        b = (b + t1) & 0xFFFFFFFF;
+        f = (t1 + t2) & 0xFFFFFFFF;
+        x = b | (b << 32);
+        t1 = e + ((x >> 6) ^ (x >> 11) ^ (x >> 25)) + (d ^ (b & (c ^ d)))
+        + load64(kp + 24) + load64(wp + 24);
+        x = f | (f << 32);
+        t2 = ((x >> 2) ^ (x >> 13) ^ (x >> 22)) + ((f & g) | (h & (f | g)));
+        a = (a + t1) & 0xFFFFFFFF;
+        e = (t1 + t2) & 0xFFFFFFFF;
+        x = a | (a << 32);
+        t1 = d + ((x >> 6) ^ (x >> 11) ^ (x >> 25)) + (c ^ (a & (b ^ c)))
+        + load64(kp + 32) + load64(wp + 32);
+        x = e | (e << 32);
+        t2 = ((x >> 2) ^ (x >> 13) ^ (x >> 22)) + ((e & f) | (g & (e | f)));
+        h = (h + t1) & 0xFFFFFFFF;
+        d = (t1 + t2) & 0xFFFFFFFF;
+        x = h | (h << 32);
+        t1 = c + ((x >> 6) ^ (x >> 11) ^ (x >> 25)) + (b ^ (h & (a ^ b)))
+        + load64(kp + 40) + load64(wp + 40);
+        x = d | (d << 32);
+        t2 = ((x >> 2) ^ (x >> 13) ^ (x >> 22)) + ((d & e) | (f & (d | e)));
+        g = (g + t1) & 0xFFFFFFFF;
+        c = (t1 + t2) & 0xFFFFFFFF;
+        x = g | (g << 32);
+        t1 = b + ((x >> 6) ^ (x >> 11) ^ (x >> 25)) + (a ^ (g & (h ^ a)))
+        + load64(kp + 48) + load64(wp + 48);
+        x = c | (c << 32);
+        t2 = ((x >> 2) ^ (x >> 13) ^ (x >> 22)) + ((c & d) | (e & (c | d)));
+        f = (f + t1) & 0xFFFFFFFF;
+        b = (t1 + t2) & 0xFFFFFFFF;
+        x = f | (f << 32);
+        t1 = a + ((x >> 6) ^ (x >> 11) ^ (x >> 25)) + (h ^ (f & (g ^ h)))
+        + load64(kp + 56) + load64(wp + 56);
+        x = b | (b << 32);
+        t2 = ((x >> 2) ^ (x >> 13) ^ (x >> 22)) + ((b & c) | (d & (b | c)));
+        e = (e + t1) & 0xFFFFFFFF;
+        a = (t1 + t2) & 0xFFFFFFFF;
+        kp = kp + 64;
+        wp = wp + 64;
+    }
+
+    store64(st, (load64(st) + a) & 0xFFFFFFFF);
+    store64(st + 8, (load64(st + 8) + b) & 0xFFFFFFFF);
+    store64(st + 16, (load64(st + 16) + c) & 0xFFFFFFFF);
+    store64(st + 24, (load64(st + 24) + d) & 0xFFFFFFFF);
+    store64(st + 32, (load64(st + 32) + e) & 0xFFFFFFFF);
+    store64(st + 40, (load64(st + 40) + f) & 0xFFFFFFFF);
+    store64(st + 48, (load64(st + 48) + g) & 0xFFFFFFFF);
+    store64(st + 56, (load64(st + 56) + h) & 0xFFFFFFFF);
+    _sigil_wipe64(&W, 512);
+    return 0;
+}
+
+# Compresses the `n` consecutive 64-byte blocks at `blk` into the state at `st` —
+# on the SHA-NI path when the CPU has it, else in software. Returns 0.
+fn _sigil_sha256_blocks(st, blk, n): i64 {
+    if (sha_ni_available() == 1) {
+        return _sha_ni_blocks(st, blk, n);
+    }
+    var p = blk;
+    var end = blk + n * 64;
+    while (p < end) {
+        _sha256_compress(st, p);
+        p = p + 64;
+    }
+    return 0;
+}
+
+# Compresses the one 64-byte message block held in `ctx`'s block buffer
 # into the running hash state (FIPS 180-4 §6.2.2). Dispatches to the
 # SHA-NI hardware path when available, else the software round loop.
 # Returns 0.
 fn sha256_transform(ctx): i64 {
-    # SHA-NI dispatch wire-point (2.9.2 foundation).
-    # When sha256_transform_ni returns 0 it has fully transformed
-    # the block and we return early. The 2.9.2 stub returns -1 so
-    # this falls through to the software path on every host; 2.9.3
-    # replaces the stub body with a byte-encoded SHA-NI compress.
-    if (sha_ni_available() == 1) {
-        if (sha256_transform_ni(ctx) == 0) { return 0; }
-    }
-
-    # Message schedule, banked per thread (3.6): `var W[N]` is a
-    # static function-scope global (CLAUDE.md quirk #1), so concurrent
-    # batch workers must each use their own lane to avoid stomping the
-    # schedule mid-compress. `Wb` is this thread's 512-byte lane.
-    var W[32768];          # 64 words × 8 bytes × SIGIL_CRYPTO_BANKS
-    var Wb = &W + cbank() * 512;
-    var buf = ctx + 64;
-
-    # Prepare message schedule W[0..15] from block (big-endian).
-    var i = 0;
-    while (i < 16) {
-        var off = i * 4;
-        var w = ((load8(buf + off) & 0xFF) << 24)
-        | ((load8(buf + off + 1) & 0xFF) << 16)
-        | ((load8(buf + off + 2) & 0xFF) << 8)
-        | (load8(buf + off + 3) & 0xFF);
-        store64(Wb + i * 8, w & MASK32);
-        i = i + 1;
-    }
-
-    # Extend W[16..63].
-    i = 16;
-    while (i < 64) {
-        var w16 = load64(Wb + (i - 16) * 8);
-        var w15 = load64(Wb + (i - 15) * 8);
-        var w7 = load64(Wb + (i - 7) * 8);
-        var w2 = load64(Wb + (i - 2) * 8);
-        var s0 = sha256_ssig0(w15);
-        var s1 = sha256_ssig1(w2);
-        store64(Wb + i * 8, (w16 + s0 + w7 + s1) & MASK32);
-        i = i + 1;
-    }
-
-    # Initialize working variables.
-    var a = load64(ctx);
-    var b = load64(ctx + 8);
-    var c = load64(ctx + 16);
-    var d = load64(ctx + 24);
-    var e = load64(ctx + 32);
-    var f = load64(ctx + 40);
-    var g = load64(ctx + 48);
-    var hv = load64(ctx + 56);
-
-    # 64 rounds.
-    i = 0;
-    while (i < 64) {
-        var t1 = hv;
-        t1 = (t1 + sha256_bsig1(e)) & MASK32;
-        t1 = (t1 + sha256_ch(e, f, g)) & MASK32;
-        t1 = (t1 + load64(_sha256_K + i * 8)) & MASK32;
-        t1 = (t1 + load64(Wb + i * 8)) & MASK32;
-
-        var t2 = sha256_bsig0(a);
-        t2 = (t2 + sha256_maj(a, b, c)) & MASK32;
-
-        hv = g;
-        g = f;
-        f = e;
-        e = (d + t1) & MASK32;
-        d = c;
-        c = b;
-        b = a;
-        a = (t1 + t2) & MASK32;
-        i = i + 1;
-    }
-
-    # Add compressed chunk to current hash value.
-    store64(ctx, (load64(ctx) + a) & MASK32);
-    store64(ctx + 8, (load64(ctx + 8) + b) & MASK32);
-    store64(ctx + 16, (load64(ctx + 16) + c) & MASK32);
-    store64(ctx + 24, (load64(ctx + 24) + d) & MASK32);
-    store64(ctx + 32, (load64(ctx + 32) + e) & MASK32);
-    store64(ctx + 40, (load64(ctx + 40) + f) & MASK32);
-    store64(ctx + 48, (load64(ctx + 48) + g) & MASK32);
-    store64(ctx + 56, (load64(ctx + 56) + hv) & MASK32);
-    return 0;
+    return _sigil_sha256_blocks(ctx, ctx + 64, 1);
 }
 
 # ================================================================
@@ -311,11 +388,16 @@ fn sha256_transform(ctx): i64 {
 # Feeds `len` bytes at `data` into the streaming hash context `ctx`,
 # buffering any partial trailing block and compressing full 64-byte
 # blocks as they accumulate. May be called repeatedly. Returns 0.
+#
+# A `len` <= 0 is ignored (3.14.1, as blake2b_update always has). Through
+# 3.14.0 a negative len was stored as the buffer fill, and sha256_finalize
+# then wrote 0x80 and a zero run below the context. Whole input blocks are
+# compressed in place from `data` (3.14.1: each was first copied into the
+# context, byte by byte).
 fn sha256_update(ctx, data, len): i64 {
+    if (len <= 0) { return 0; }
+    store64(ctx + 136, load64(ctx + 136) + len);
     var buf_len = load64(ctx + 128);
-    var total = load64(ctx + 136);
-    total = total + len;
-    store64(ctx + 136, total);
 
     var pos = 0;
 
@@ -328,16 +410,15 @@ fn sha256_update(ctx, data, len): i64 {
             return 0;
         }
         memcpy(ctx + 64 + buf_len, data, need);
-        sha256_transform(ctx);
+        _sigil_sha256_blocks(ctx, ctx + 64, 1);
         pos = need;
-        buf_len = 0;
     }
 
-    # Process full 64-byte blocks
-    while (pos + 64 <= len) {
-        memcpy(ctx + 64, data + pos, 64);
-        sha256_transform(ctx);
-        pos = pos + 64;
+    # Whole 64-byte blocks, straight from `data`.
+    var nb = (len - pos) >> 6;
+    if (nb > 0) {
+        _sigil_sha256_blocks(ctx, data + pos, nb);
+        pos = pos + (nb << 6);
     }
 
     # Buffer remaining bytes
@@ -367,7 +448,7 @@ fn sha256_finalize(ctx, out): i64 {
     # If buffer > 56 bytes, pad and process extra block
     if (buf_len > 56) {
         memset(ctx + 64 + buf_len, 0, 64 - buf_len);
-        sha256_transform(ctx);
+        _sigil_sha256_blocks(ctx, ctx + 64, 1);
         buf_len = 0;
     }
     memset(ctx + 64 + buf_len, 0, 56 - buf_len);
@@ -382,7 +463,7 @@ fn sha256_finalize(ctx, out): i64 {
     store8(ctx + 64 + 62, (total_bits >> 8) & 0xFF);
     store8(ctx + 64 + 63, total_bits & 0xFF);
 
-    sha256_transform(ctx);
+    _sigil_sha256_blocks(ctx, ctx + 64, 1);
 
     # Write 32-byte digest in big-endian from h0-h7
     var di = 0;
@@ -402,20 +483,18 @@ fn sha256_finalize(ctx, out): i64 {
 # ================================================================
 
 # One-shot SHA-256: hashes `len` bytes at `data` and writes the 32-byte
-# digest to `out`. Runs on a banked per-cbank()-lane context — no allocator
+# digest to `out`. Runs on a per-call stack context — no allocator
 # call — and zeroes it before returning (3.13.11), as sha512() has since
 # 3.13.1. Returns 0.
 fn sha256(data, len, out): i64 {
-    # Banked one-shot (3.9.6): the ctx was `fl_alloc`'d, but `fl_alloc`
-    # is NOT thread-safe (quirk #7), so concurrent one-shot hashes (TLS
-    # transcript / HKDF / HMAC long-key) raced the freelist — a
-    # concurrent-TLS-handshake crash site. Use a per-worker banked
-    # static ctx + the `_into` variant; no allocator touched.
+    # Through 3.9.5 the ctx was `fl_alloc`'d and concurrent one-shots raced the
+    # freelist; 3.9.6 to 3.13.x carved it per crypto lane; since 3.14.0 it is a
+    # plain stack array, per call and per thread.
     # The ctx is wiped (3.13.11): its final state IS the digest and its block
     # buffer the message tail, so a secret input — an HMAC key longer than the
     # block, hashed down here — stayed in this dead frame.
-    var bk = cbank();
-    var ctx[9216];   var ctxb = &ctx + bk * 144;   # 144 * SIGIL_CRYPTO_BANKS
+    var ctx[144];
+    var ctxb = &ctx;
     sha256_init_into(ctxb);
     sha256_update(ctxb, data, len);
     sha256_finalize(ctxb, out);

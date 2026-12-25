@@ -19,8 +19,8 @@
 #
 # Every operation is in Rust's order (P9): tests/golden/tca.tsv compares each method with the oracle's at ≤ 2 ulp where
 # only + − × ÷, √ and `powi(2)` run (class B, expected 0), at 0 ulp against the corrected oracle where isocitrate
-# dehydrogenase's Hill fraction calls `powf` (class C, ADR 0003: `_ry_cr_pow`), and bit for bit over the trajectory
-# scripts (class T).
+# dehydrogenase's Hill fraction calls `powf` (class C, ADR 0003: `ganita_f64_pow_cr`), and bit for bit over the
+# trajectory scripts (class T).
 #
 # The Cyrius forms (ADR 0002 rows 7, 10, 14), as glycolysis's:
 # - TcaState, TcaConfig and TcaFlux are structs of f64 (RyTcaState, RyTcaConfig, RyTcaFlux); the tick updates the
@@ -174,7 +174,7 @@ fn ry_tca_config_default(out: *RyTcaConfig) {
 
 # Fills *out with the zero flux (every field +0). Mirrors the derived `TcaFlux::default()`.
 fn ry_tca_flux_default(out: *RyTcaFlux) {
-    _ry_zero_words(out, sizeof(RyTcaFlux) / 8);
+    memset(out, 0, sizeof(RyTcaFlux));
     return 0;
 }
 
@@ -199,8 +199,7 @@ fn ry_tca_state_validate(p: *RyTcaState): Result {
     var k = 0;
     while (k < 9) {
         var value: f64 = load64(w + 8 * k);
-        var t, v = _ry_guard_non_negative(name, value);
-        if (is_err_result(t) == 1) { return Err(v); }
+        _ry_guard_non_negative(name, value)?;
         name = name + strlen(name) + 1;
         k = k + 1;
     }
@@ -218,11 +217,9 @@ fn _ry_tca_config_check(p: *RyTcaConfig, rule): Result {
         if (load8(_RY_TCA_CONFIG_RULES + k) == rule) {
             var value: f64 = load64(w + 8 * k);
             if (rule == 118) {
-                var t, v = _ry_guard_non_negative(name, value);
-                if (is_err_result(t) == 1) { return Err(v); }
+                _ry_guard_non_negative(name, value)?;
             } else {
-                var tp, vp = _ry_guard_positive(name, value);
-                if (is_err_result(tp) == 1) { return Err(vp); }
+                _ry_guard_positive(name, value)?;
             }
         }
         name = name + strlen(name) + 1;
@@ -238,13 +235,10 @@ fn _ry_tca_config_check(p: *RyTcaConfig, rule): Result {
 # order. Mirrors `TcaConfig::validate`.
 #must_use
 fn ry_tca_config_validate(p: *RyTcaConfig): Result {
-    var t1, v1 = _ry_tca_config_check(p, 118);
-    if (is_err_result(t1) == 1) { return Err(v1); }
-    var t2, v2 = _ry_tca_config_check(p, 107);
-    if (is_err_result(t2) == 1) { return Err(v2); }
+    _ry_tca_config_check(p, 118)?;
+    _ry_tca_config_check(p, 107)?;
     var fold: f64 = p.idh_adp_max_activation;
-    var t3, v3 = _ry_guard_at_least("idh_adp_max_activation", fold, 1.0);
-    if (is_err_result(t3) == 1) { return Err(v3); }
+    _ry_guard_at_least("idh_adp_max_activation", fold, 1.0)?;
     return Ok(0);
 }
 
@@ -261,7 +255,7 @@ fn ry_tca_config_validate(p: *RyTcaConfig): Result {
 fn ry_tca_state_tick(p: *RyTcaState, c: *RyTcaConfig, pyruvate_in: f64, atp_in: f64, adp_in: f64, nad_in: f64,
   dt: f64, out: *RyTcaFlux) {
     if (_ry_guard_valid_dt(dt) == 0) {
-        _ry_zero_words(out, sizeof(RyTcaFlux) / 8);
+        memset(out, 0, sizeof(RyTcaFlux));
         return 0;
     }
     var pyruvate: f64 = _ry_guard_conc(pyruvate_in);
@@ -283,7 +277,7 @@ fn ry_tca_state_tick(p: *RyTcaState, c: *RyTcaConfig, pyruvate_in: f64, atp_in: 
 
     # ── the shared factors ──
     var nad_scaled: f64 = nad_ratio / RY_RESTING_NAD_RATIO;
-    var nad_factor: f64 = _ry_min(nad_scaled, RY_MAX_NAD_FACTOR);
+    var nad_factor: f64 = f64_min(nad_scaled, RY_MAX_NAD_FACTOR);
     var eps: f64 = 0x3CB0000000000000;           # f64::EPSILON
     var ratio: f64 = RY_MAX_ATP_ADP_RATIO;
     if (adp > eps) { ratio = atp / adp; }
@@ -308,7 +302,7 @@ fn ry_tca_state_tick(p: *RyTcaState, c: *RyTcaConfig, pyruvate_in: f64, atp_in: 
       c.acon_km_r);
     # Step 3, isocitrate dehydrogenase: Hill kinetics, activated by ADP up to its maximum fold.
     var adp_term: f64 = 1.0 + adp / c.idh_adp_ka;
-    var idh_activation: f64 = _ry_min(adp_term, c.idh_adp_max_activation);
+    var idh_activation: f64 = f64_min(adp_term, c.idh_adp_max_activation);
     var idh_vmax: f64 = c.idh_vmax * energy_inhibition * nad_factor * idh_activation;
     var v3: f64 = ry_hill_equation(isocitrate, idh_vmax, c.idh_km_isocitrate, c.idh_hill_n);
     # Step 4, α-KG dehydrogenase: competitive product inhibition by succinyl-CoA.
@@ -322,14 +316,14 @@ fn ry_tca_state_tick(p: *RyTcaState, c: *RyTcaConfig, pyruvate_in: f64, atp_in: 
     # Step 8, malate dehydrogenase: unfavorable (ΔG°' > 0), pulled forward by low OAA and citrate synthase; NAD+ scales
     # the forward rate, and a low NAD+ speeds the reverse (its factor floored at 0.1).
     var mdh_vmax_f: f64 = c.mdh_vmax_f * nad_factor;
-    var nad_floor: f64 = _ry_max(nad_factor, 0.1);
+    var nad_floor: f64 = f64_max(nad_factor, 0.1);
     var mdh_vmax_r: f64 = c.mdh_vmax_r / nad_floor;
     var v8: f64 = ry_reversible_michaelis_menten(malate, oxaloacetate, mdh_vmax_f, c.mdh_km_f, mdh_vmax_r, c.mdh_km_r);
 
     # ── Euler, step by step in cycle order, each transfer capped at the pool it drains ──
     var a_pdh: f64 = _ry_guard_take(v_pdh * dt, pyruvate);
     acetyl_coa = acetyl_coa + a_pdh;
-    var cs_pool: f64 = _ry_min(oxaloacetate, acetyl_coa);   # citrate synthase consumes one of each
+    var cs_pool: f64 = f64_min(oxaloacetate, acetyl_coa);   # citrate synthase consumes one of each
     var a1: f64 = _ry_guard_take(v1 * dt, cs_pool);
     oxaloacetate = oxaloacetate - a1;
     acetyl_coa = acetyl_coa - a1;

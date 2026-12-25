@@ -6,8 +6,10 @@
 
 # Encodes `len` raw bytes as a freshly-allocated, NUL-terminated
 # lowercase hex C-string (2*len + 1 bytes). Returns the string pointer.
+# Returns 0 if memory for it cannot be allocated (3.14.1, audit SWEEP-11).
 fn hex_encode(bytes, len): i64 {
     var out = alloc(len * 2 + 1);
+    if (out == 0) { return 0; }
     var i = 0;
     while (i < len) {
         var b = load8(bytes + i) & 0xFF;
@@ -34,32 +36,34 @@ fn _hex_nibble(c): i64 {
     return (0 - 1);
 }
 
-fn _hex_is_valid_char(c): i64 {
-    if (c >= 48) { if (c <= 57) { return 1; } }
-    if (c >= 97) { if (c <= 102) { return 1; } }
-    if (c >= 65) { if (c <= 70) { return 1; } }
-    return 0;
+fn _hex_is_valid_char(c): bool {
+    if (c >= 48) { if (c <= 57) { return true; } }
+    if (c >= 97) { if (c <= 102) { return true; } }
+    if (c >= 65) { if (c <= 70) { return true; } }
+    return false;
 }
 
 # Returns 1 if hex_str is a valid even-length hex C-string of hex_len chars.
-fn hex_is_valid(hex_str, hex_len): i64 {
-    if (hex_len == 0) { return 0; }
-    if ((hex_len & 1) == 1) { return 0; }
+fn hex_is_valid(hex_str, hex_len): bool {
+    if (hex_len == 0) { return false; }
+    if ((hex_len & 1) == 1) { return false; }
     var i = 0;
     while (i < hex_len) {
-        if (_hex_is_valid_char(load8(hex_str + i) & 0xFF) == 0) { return 0; }
+        if (_hex_is_valid_char(load8(hex_str + i) & 0xFF) == 0) { return false; }
         i = i + 1;
     }
-    return 1;
+    return true;
 }
 
 # Decode hex to bytes. Returns 0 (null) on invalid input
-# (odd length, non-hex char). Caller MUST null-check.
+# (odd length, non-hex char) or if memory for the bytes cannot be
+# allocated (3.14.1). Caller MUST null-check.
 fn hex_decode(hex_str, hex_len): i64 {
     if ((hex_len & 1) == 1) { return 0; }
     var blen = hex_len / 2;
     if (blen == 0) { return 0; }
     var out = alloc(blen);
+    if (out == 0) { return 0; }
     if (hex_decode_into(hex_str, hex_len, out) == 0) { return 0; }
     return out;
 }
@@ -69,9 +73,10 @@ fn hex_decode(hex_str, hex_len): i64 {
 # odd, zero, or any character is not a valid hex nibble. Caller
 # MUST size `out` to at least `hex_len / 2` bytes.
 #
-# Same input validation surface as hex_decode but no allocation —
-# safe to call from a parallel-batch worker body where the
-# bump-pointer allocator can't be touched (CLAUDE.md quirk #7).
+# Same input validation surface as hex_decode but no allocation, so
+# a hot or long-running caller (the parallel-batch workers) does not
+# grow the never-freed bump heap. (The allocators themselves are
+# thread-safe since cyrius 6.0.64 / 6.5.19 — CLAUDE.md quirk #7.)
 fn hex_decode_into(hex_str, hex_len, out): i64 {
     if ((hex_len & 1) == 1) { return 0; }
     var blen = hex_len / 2;

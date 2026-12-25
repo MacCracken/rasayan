@@ -8,9 +8,7 @@
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 include "src/integrate.cyr"
@@ -31,8 +29,8 @@ fn near(a: f64, b: f64, tol: f64) {
 
 # NaN (k 0), +inf (1), -inf (2): the non-finite values of Rust's hardening tests.
 fn nonfinite(k): f64 {
-    if (k == 0) { return _ry_nan(); }
-    var inf: f64 = _RY_INF;
+    if (k == 0) { return F64_NAN; }
+    var inf: f64 = F64_INFINITY;
     if (k == 1) { return inf; }
     return -inf;
 }
@@ -133,17 +131,17 @@ fn validation() {
     c.carbon_routing.alpha_kg = 0.5;
     var t1, v1 = ry_amino_catab_config_validate(&c);
     assert_eq(v1, RY_ERR_INVALID_PARAMETER, "a routing summing to 1.6 is refused");
-    s.ammonium = _ry_nan();
+    s.ammonium = F64_NAN;
     var t2, v2 = ry_amino_catab_state_validate(&s);
     assert_eq(v2, RY_ERR_NON_FINITE, "a NaN ammonium is refused");
     # Rust's five cases: transaminase_vmax NaN, transaminase_km 0, transaminase_km_alpha_kg 0, gdh_km_glutamate 0,
     # nh4_clearance_km inf.
-    var inf: f64 = _RY_INF;
+    var inf: f64 = F64_INFINITY;
     var k = 0;
     var refused = 0;
     while (k < 5) {
         ry_amino_catab_config_default(&c);
-        if (k == 0) { c.transaminase_vmax = _ry_nan(); }
+        if (k == 0) { c.transaminase_vmax = F64_NAN; }
         if (k == 1) { c.transaminase_km = 0.0; }
         if (k == 2) { c.transaminase_km_alpha_kg = 0.0; }
         if (k == 3) { c.gdh_km_glutamate = 0.0; }
@@ -156,7 +154,7 @@ fn validation() {
     var d: RyCarbonSkeletonOutput;
     ry_carbon_skeleton_output_default(&d);
     r = d;
-    r.fumarate = _ry_nan();
+    r.fumarate = F64_NAN;
     assert_eq(ar_ok(&r), 0, "a NaN fraction is refused");
     ry_amino_catab_config_default(&c);
     c.carbon_routing = r;
@@ -264,8 +262,8 @@ fn hardening() {
     while (j < 4) {
         var akg: f64 = 0.3;
         var nad: f64 = 700.0;
-        if (j == 0) { akg = _ry_nan(); }
-        if (j == 1) { nad = _ry_nan(); }
+        if (j == 0) { akg = F64_NAN; }
+        if (j == 1) { nad = F64_NAN; }
         if (j == 2) {
             akg = nonfinite(1);
             nad = nonfinite(2);

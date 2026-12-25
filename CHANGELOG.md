@@ -7,6 +7,99 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-24
+
+The toolchain moves from cyrius 6.7.18 to 6.7.24 and the optional bote from 3.8.15 to 3.9.0. rasayan stops carrying what
+the stdlib lacked: the correctly rounded `exp`, `ln`, `exp_m1` and `pow`, the f64 printer for serde_json's text, and the
+minimum, maximum, clamp and cast with Rust's rules are the stdlib's now. No public name, signature or error code
+changes, and every golden row keeps its bits. It is a minor release because some documents that were refused are now
+read, and a few that were read are now refused (below).
+
+A project that builds rasayan 2.1.0 needs cyrius 6.7.23 or later, for the stdlib's `float_text`. mastishk's and
+sharira's own test suites for the parts that call rasayan pass on it, built at 6.7.24.
+
+### Changed
+
+- **json** (ADR 0004): the `ry_<type>_from_json` readers and the AI client's answers are read closer to serde_json, on
+  bayan 1.11.7. Read now, and refused by 2.0.1:
+  - an integer past the i64 range, in an f64 field, which takes the nearest double, or in a member the type does not
+    have;
+  - a repeated key in a member the type does not have, or that member itself given twice. A field given twice is still
+    refused, as serde refuses it;
+  - nesting to 512 levels (128 before).
+- **json**, the other way. Refused now, and read by 2.0.1:
+  - the integer `-0` in an integer field, which was 0. serde_json refuses it too. In an f64 field it is −0.0, as in
+    serde_json; it was +0.0;
+  - **a string or a key that is not UTF-8 inside a member the type does not have.** serde_json reads past it, and so did
+    2.0.1; bayan refuses the document.
+- **mcp**: a tool's f64 arguments take an integer of any size. **An arguments document is refused whole when any
+  string in it is not UTF-8 or any number in it is past the largest double**, read or not, as serde_json refuses it: the
+  reply names the first argument the tool misses. 2.0.1 read past the number, and counted only the bad string as absent.
+- The correctly rounded functions are ganita's (`ganita_f64_exp_cr`, `_expm1_cr`, `_ln_cr`, `_pow_cr`; ADR 0003), the
+  f64 text is `lib/float_text.cyr`'s, and `f64_min`, `f64_max`, `f64_clamp` and `f64_to_u32_sat` replace rasayan's own.
+- `src/` writes `f()?` where it spelled the propagation out: the compiler no longer warns about it.
+- **bote 3.9.0** in `[lib.mcp]`: the tools' definitions and replies are the same.
+
+### Added
+
+- `tests/rounding.tcyr`: `exp`, `ln`, `exp_m1` and `pow` at 57 arguments that are hard to round or sit at a threshold,
+  against MPFR (`scripts/oracle/rounding_cases.py` writes the table and checks it). `scripts/oracle/cr_verify.py` now
+  sweeps ganita's functions: 5,314,811 arguments on each of x86_64 ELF, aarch64 and PE, no mismatch.
+- Tests for each JSON rule above, for the MCP arguments, and for a request body that does not fit its memory. The suites
+  hold 2,186 checks (2,029 in 2.0.1); `tests/tables.tcyr` lost the 8 that read the removed tables.
+
+### Performance
+
+None of the 123 benchmarks is slower, and the median one takes 0.60 of the time. Six alternating passes of each release,
+medians, on a machine that other builds kept busy (load 16–48), so the times are high and only the ratios count. The two
+rows on the CPU's own `exp` and `ln` instructions, which no compiler changes, measure 0.91 and 0.97: read a difference
+under 10% as none.
+
+| Benchmark | 2.0.1 on 6.7.18 | 2.1.0 on 6.7.24 | |
+|---|---|---|---|
+| an f64's serde_json text | 8.73 µs | 2.84 µs | 0.32× |
+| a document of ten f64 fields, written | 73.6 µs | 25.3 µs | 0.34× |
+| a trace event with three f64 fields, written | 12.2 µs | 4.36 µs | 0.36× |
+| MCP `tools/list` | 126.8 µs | 37.2 µs | 0.29× |
+| hill_equation | 356 ns | 189 ns | 0.53× |
+| enzyme_lookup | 157 ns | 86 ns | 0.54× |
+| glycolysis_tick | 1,701 ns | 983 ns | 0.58× |
+| network_tick | 11.52 µs | 6.83 µs | 0.59× |
+| signaling_tick | 1,618 ns | 1,040 ns | 0.64× |
+| needleman_wunsch_300 | 1,326 µs | 1,053 µs | 0.79× |
+
+Most of it is the toolchain: 2.0.1's own sources built with 6.7.24 are within 2% of 2.1.0 at the median. This release's
+own part is the text of an f64, which takes half as long on the stdlib's printer, and what writes one. The full method
+is in `docs/benchmarks-rust-v-cyrius.md`.
+
+`build/rasayan`, the whole library linked with its smoke check, is 816,280 bytes (1,116,472 before).
+
+### Fixed
+
+- **json, mcp**: reading a document or a tool's arguments wrote the JSON library's global error record, so two threads
+  reading at once both wrote it, and `SECURITY.md` says that the library writes no such state. The parse keeps its state
+  in the call's own frame now.
+- **CI**: the toolchain installer is fetched to a file and then run. Piped into the shell, a failed fetch ran nothing
+  and the step passed.
+- Notices that said GPL-3.0 say GPL-3.0-only, version 3 of the License only, as the manifest always has.
+
+### Removed
+
+- `src/mathx_data.cyr`, `src/fmtf.cyr` and most of `src/mathx.cyr` (2,761 lines), with `scripts/vendor_fmtf.py` and
+  `scripts/oracle/mathx_tables.py`, which wrote them. All were private, among them the count of non-finite values
+  written as `null`, the only global the library's own code wrote besides the log level.
+
+### Docs
+
+- Every issue rasayan had raised in cyrius, ganita, sakshi, bayan and hoosh is fixed there. They are in
+  `docs/development/issues/archived/`, each with what closed it.
+- `scripts/oracle/README.md` and the parity harness's comments no longer give the `.cr.tsv` correction files, or glibc's
+  values, as what the class-C rows are compared with. Since ADR 0005 that is the correctly rounded value, in the golden
+  files themselves.
+- `SECURITY.md` says which event outputs several threads may share: stderr or a file, not sakshi's plain ring buffer.
+- The roadmap's planned minors move up by one, since this release is 2.1.0: API additions are 2.2, model fidelity 2.3,
+  and so on.
+
 ## [2.0.1] - 2026-11-18
 
 A P(-1) audit of the 2.0.0 port. `src/` was read against `rust-old/` in four independent reviews, every finding was

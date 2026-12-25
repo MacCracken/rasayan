@@ -14,7 +14,6 @@
 #   cyrius build -D P4_ALT scripts/probes/p4_solver.cyr build/p4alt && ./build/p4alt   # the control: must mismatch
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
 include "lib/bench.cyr"
 include "scripts/probes/probe_io.cyr"
@@ -40,7 +39,7 @@ fn p4_conc(x: f64): f64 {
 #pure
 fn p4_nad_factor(ratio: f64): f64 {
     var q: f64 = ratio / RY_RESTING_NAD_RATIO;
-    var m: f64 = _ry_min(q, RY_MAX_NAD_FACTOR);
+    var m: f64 = f64_min(q, RY_MAX_NAD_FACTOR);
     return m;
 }
 
@@ -49,7 +48,7 @@ fn p4_nad_factor(ratio: f64): f64 {
 #pure
 fn p4_ratio_of(n: f64): f64 {
     var q: f64 = (RY_PATHWAY_NAD_POOL_TOTAL - n) / n;
-    var c: f64 = _ry_clamp(q, RY_PATHWAY_NAD_RATIO_MIN, RY_PATHWAY_NAD_RATIO_MAX);
+    var c: f64 = f64_clamp(q, RY_PATHWAY_NAD_RATIO_MIN, RY_PATHWAY_NAD_RATIO_MAX);
     return c;
 }
 

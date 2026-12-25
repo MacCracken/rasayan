@@ -1,4 +1,4 @@
-# Probe 6 (port plan §2.8, §4 step 9): one rasayan tool on bote 3.8.15, registered and dispatched as Rust's
+# Probe 6 (port plan §2.8, §4 step 9): one rasayan tool on bote-core, registered and dispatched as Rust's
 # `rasayan::mcp::create_dispatcher()` does it on Rust bote 0.92, and compared with the oracle's JSON.
 #
 # - `rasayan_kinetics` with Rust's description and inputSchema, written in serde_json's key order the way M8's
@@ -8,7 +8,7 @@
 # - The handler answers `michaelis_menten` as rust-old/src/mcp.rs's kinetics_handler does: the arguments read from
 #   bayan's value tree (an integer is read as an f64, as serde_json's `as_f64`), `enzyme::michaelis_menten` with
 #   `guard::conc` on src/mathx.cyr's `_ry_is_finite` (class B arithmetic), `finite("rate", …)`, and the reply
-#   written as serde_json writes Rust's `json!` (keys sorted; the f64 by src/fmtf.cyr's serde_json form; the
+#   written as serde_json writes Rust's `json!` (keys sorted; the f64 in lib/float_text.cyr's serde_json form; the
 #   non-finite message by its Display form).
 # - Every request of build/probe-mcp/rust.tsv (scripts/oracle/src/bin/probe_mcp.rs) goes through bote's
 #   `codec_process_message`, and the probe prints `label <TAB> response` for scripts/probes/p6_compare.py, which
@@ -21,12 +21,11 @@
 #   cyrius build scripts/probes/p6_bote.cyr build/probes/p6_bote && ./build/probes/p6_bote > build/probes/p6.tsv
 #   python3 -I -B scripts/probes/p6_compare.py build/probe-mcp/rust.tsv build/probes/p6.tsv
 
+include "lib/freelist.cyr"
 include "lib/bote-core.cyr"
 include "lib/bayan.cyr"
 include "lib/bench.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "scripts/probes/probe_io.cyr"
 
 # ── the tool definition ─────────────────────────────────────────────────────────────
@@ -175,7 +174,7 @@ fn _p6_err(msg): i64 {
 
 # kinetics_handler's michaelis_menten arm, and its unknown-function fallback. bote's handler ABI: the arguments as
 # JSON text, the claims (0); returns the result as JSON text (a bare record, as Rust's handler returns a bare Value:
-# bote 3.8.15 sends it as one text block, port-parity.md §3 probe 6).
+# bote sends it as one text block, port-parity.md §3 probe 6).
 fn _p6_kinetics(args, claims): i64 {
     var v = 0;
     if (args != 0) { v = bayan_json_v_parse_buf(args, strlen(args)); }
@@ -195,12 +194,12 @@ fn _p6_kinetics(args, claims): i64 {
         if (_ry_is_finite(rate) == 0) {
             # finite("rate", value): Rust formats the value with Display.
             str_builder_add_cstr(sb, "{\"error\":\"rate is not finite (");
-            _ry_fmt_f64_display(sb, rate);
+            fmt_float_display(sb, rate);
             str_builder_add_cstr(sb, ") — check inputs for zero/negative constants\"}");
             return str_data(str_builder_build(sb));
         }
         str_builder_add_cstr(sb, "{\"function\":\"michaelis_menten\",\"rate\":");
-        _ry_fmt_f64_json(sb, rate);
+        fmt_float_serde(sb, rate);
         str_builder_add_cstr(sb, "}");
         return str_data(str_builder_build(sb));
     }

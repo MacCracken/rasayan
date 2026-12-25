@@ -20,7 +20,7 @@
 # Every operation is in Rust's order (P9: a tick is transcribed, not rewritten): tests/golden/glycolysis.tsv compares
 # each method with the oracle's at ≤ 2 ulp where only + − × ÷, √ and `powi(2)` run (class B, expected 0), at 0 ulp
 # against the corrected oracle where PFK-1's and pyruvate kinase's Hill fractions call `powf` (class C, ADR 0003:
-# `_ry_cr_pow`), and bit for bit over the trajectory scripts (class T).
+# `ganita_f64_pow_cr`), and bit for bit over the trajectory scripts (class T).
 #
 # The Cyrius forms (ADR 0002 rows 7, 10, 14):
 # - GlycolysisState, GlycolysisConfig and GlycolysisFlux are structs of f64 (RyGlycolysisState, RyGlycolysisConfig,
@@ -194,7 +194,7 @@ fn ry_glycolysis_config_default(out: *RyGlycolysisConfig) {
 
 # Fills *out with the zero flux (every field +0). Mirrors the derived `GlycolysisFlux::default()`.
 fn ry_glycolysis_flux_default(out: *RyGlycolysisFlux) {
-    _ry_zero_words(out, sizeof(RyGlycolysisFlux) / 8);
+    memset(out, 0, sizeof(RyGlycolysisFlux));
     return 0;
 }
 
@@ -219,8 +219,7 @@ fn ry_glycolysis_state_validate(p: *RyGlycolysisState): Result {
     var k = 0;
     while (k < 11) {
         var value: f64 = load64(w + 8 * k);
-        var t, v = _ry_guard_non_negative(name, value);
-        if (is_err_result(t) == 1) { return Err(v); }
+        _ry_guard_non_negative(name, value)?;
         name = name + strlen(name) + 1;
         k = k + 1;
     }
@@ -238,11 +237,9 @@ fn _ry_glycolysis_config_check(p: *RyGlycolysisConfig, rule): Result {
         if (load8(_RY_GLYCOLYSIS_CONFIG_RULES + k) == rule) {
             var value: f64 = load64(w + 8 * k);
             if (rule == 118) {
-                var t, v = _ry_guard_non_negative(name, value);
-                if (is_err_result(t) == 1) { return Err(v); }
+                _ry_guard_non_negative(name, value)?;
             } else {
-                var tp, vp = _ry_guard_positive(name, value);
-                if (is_err_result(tp) == 1) { return Err(vp); }
+                _ry_guard_positive(name, value)?;
             }
         }
         name = name + strlen(name) + 1;
@@ -258,13 +255,10 @@ fn _ry_glycolysis_config_check(p: *RyGlycolysisConfig, rule): Result {
 # declaration order. Mirrors `GlycolysisConfig::validate`.
 #must_use
 fn ry_glycolysis_config_validate(p: *RyGlycolysisConfig): Result {
-    var t1, v1 = _ry_glycolysis_config_check(p, 118);
-    if (is_err_result(t1) == 1) { return Err(v1); }
-    var t2, v2 = _ry_glycolysis_config_check(p, 107);
-    if (is_err_result(t2) == 1) { return Err(v2); }
+    _ry_glycolysis_config_check(p, 118)?;
+    _ry_glycolysis_config_check(p, 107)?;
     var fold: f64 = p.pk_f16bp_max_activation;
-    var t3, v3 = _ry_guard_at_least("pk_f16bp_max_activation", fold, 1.0);
-    if (is_err_result(t3) == 1) { return Err(v3); }
+    _ry_guard_at_least("pk_f16bp_max_activation", fold, 1.0)?;
     return Ok(0);
 }
 
@@ -305,7 +299,7 @@ fn _ry_glycolysis_saturation(x: f64, k: f64): f64 {
 fn _ry_glycolysis_state_tick_regulated(p: *RyGlycolysisState, c: *RyGlycolysisConfig, atp_in: f64, adp_in: f64,
   nad_in: f64, pfk_in: f64, dt: f64, out: *RyGlycolysisFlux) {
     if (_ry_guard_valid_dt(dt) == 0) {
-        _ry_zero_words(out, sizeof(RyGlycolysisFlux) / 8);
+        memset(out, 0, sizeof(RyGlycolysisFlux));
         return 0;
     }
     var pfk_modifier: f64 = _ry_guard_unit(pfk_in);
@@ -371,7 +365,7 @@ fn _ry_glycolysis_state_tick_regulated(p: *RyGlycolysisState, c: *RyGlycolysisCo
     var v9: f64 = ry_reversible_michaelis_menten(pg2, pep, c.eno_vmax_f, c.eno_km_f, c.eno_vmax_r, c.eno_km_r);
     # Step 10, pyruvate kinase: Hill kinetics with F1,6BP feed-forward activation, capped at its maximum fold.
     var feed: f64 = 1.0 + f16bp / c.pk_f16bp_ka;
-    var f16bp_activation: f64 = _ry_min(feed, c.pk_f16bp_max_activation);
+    var f16bp_activation: f64 = f64_min(feed, c.pk_f16bp_max_activation);
     var pk_vmax: f64 = c.pk_vmax * f16bp_activation;
     var pk: f64 = ry_hill_equation(pep, pk_vmax, c.pk_km_pep, c.pk_hill_n);
     var pk_adp: f64 = _ry_glycolysis_saturation(adp, RY_GLYCOLYSIS_PK_KM_ADP);
@@ -387,7 +381,7 @@ fn _ry_glycolysis_state_tick_regulated(p: *RyGlycolysisState, c: *RyGlycolysisCo
     var a3: f64 = _ry_guard_take(v3 * dt, f6p);
     f6p = f6p - a3;
     f16bp = f16bp + a3;
-    var triose_min: f64 = _ry_min(dhap, g3p);   # the reverse consumes one of each triose
+    var triose_min: f64 = f64_min(dhap, g3p);   # the reverse consumes one of each triose
     var a4: f64 = _ry_guard_shift(v4 * dt, f16bp, triose_min);
     f16bp = f16bp - a4;
     dhap = dhap + a4;

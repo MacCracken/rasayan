@@ -4,100 +4,20 @@
 #
 # The output is docs/examples/basic.expected (written by scripts/oracle/gen.py from the same calls, MPFR's ln and
 # pow), which scripts/gates.sh compares byte for byte. The program uses the [lib] bundle, dist/rasayan.cyr, as a
-# consumer would. Rust's `{:w.p}` (the value rounded half to even at p decimals, right-aligned in w columns) is
-# `fixed` below: the decimal is exact, from the double's integer significand and exponent on fmtf's bignum.
+# consumer would. Rust's `{:w.p}` is `fixed` below, on the stdlib's `fmt_float_fixed_buf` (lib/float_text.cyr).
 
 include "dist/rasayan.cyr"
 
-# ── Rust's `{:w.p}` ──
-
-# 1 when x · 10^p (x = m · 2^e, the double's exact value) is at most c + h / 2 for h = +1, at least c - h / 2 for
-# h = -1 (h ±1): the exact comparison 2 · m · 10^p · 2^e against (2c + h), in bignums.
-fn _ex_side(m, e, p, c, h): i64 {
-    var lhs[328];
-    var rhs[328];
-    _ry_bn_set(&lhs, m);
-    _ry_bn_mul_small(&lhs, 2);
-    _ry_bn_mul_pow10(&lhs, p);
-    _ry_bn_set(&rhs, 2 * c + h);
-    if (e >= 0) {
-        _ry_bn_shl(&lhs, e);
-    } else {
-        _ry_bn_shl(&rhs, 0 - e);
-    }
-    return _ry_bn_cmp(&lhs, &rhs);
-}
-
-# |x| · 10^p rounded half to even, as an integer (|x| · 10^p below 2^52).
-fn _ex_scaled(x: f64, p): i64 {
-    var ax: f64 = f64_abs(x);
-    var bits = _ry_bits(ax);
-    var m = bits & 0x000FFFFFFFFFFFFF;
-    var be = (bits >> 52) & 0x7FF;
-    var e = 0 - 1074;
-    if (be != 0) {
-        m = m | 0x0010000000000000;
-        e = be - 1075;
-    }
-    if (m == 0) { return 0; }
-    var scale: f64 = 1.0;
-    var k = 0;
-    while (k < p) {
-        scale = scale * 10.0;
-        k = k + 1;
-    }
-    var guess: f64 = ax * scale;
-    var c = f64_to(f64_floor(guess)) - 1;
-    if (c < 0) { c = 0; }
-    # The first c whose upper half-point is at or above x · 10^p; on an exact tie, the even one.
-    while (_ex_side(m, e, p, c, 1) > 0) { c = c + 1; }
-    if (_ex_side(m, e, p, c, 1) == 0 && (c & 1) == 1) { c = c + 1; }
-    if (c > 0 && _ex_side(m, e, p, c, 0 - 1) == 0 && (c & 1) == 1) { c = c - 1; }
-    return c;
-}
-
-# Prints x as Rust's `{:w.p}`: rounded half to even at p decimals, a `-` for a negative x, right-aligned in w columns.
+# Prints x as Rust's `{:w.p}`: rounded half to even at p decimals, right-aligned in w columns.
 fn fixed(x: f64, w, p): i64 {
-    var n = _ex_scaled(x, p);
-    var unit = 1;
-    var k = 0;
-    while (k < p) {
-        unit = unit * 10;
-        k = k + 1;
-    }
-    var buf[64];
-    var at = 63;
-    var frac = n % unit;
-    k = 0;
-    while (k < p) {
-        at = at - 1;
-        store8(&buf + at, 48 + frac % 10);
-        frac = frac / 10;
-        k = k + 1;
-    }
-    if (p > 0) {
-        at = at - 1;
-        store8(&buf + at, 46);
-    }
-    var whole = n / unit;
-    at = at - 1;
-    store8(&buf + at, 48 + whole % 10);
-    whole = whole / 10;
-    while (whole > 0) {
-        at = at - 1;
-        store8(&buf + at, 48 + whole % 10);
-        whole = whole / 10;
-    }
-    if ((_ry_bits(x) >> 63) & 1 == 1) {
-        at = at - 1;
-        store8(&buf + at, 45);
-    }
-    var len = 63 - at;
-    while (len < w) {
+    var buf[352];                                # the largest double at 40 decimals fits
+    var len = fmt_float_fixed_buf(x, &buf, p);
+    var k = len;
+    while (k < w) {
         print(" ", 1);
-        len = len + 1;
+        k = k + 1;
     }
-    print(&buf + at, 63 - at);
+    print(&buf, len);
     return 0;
 }
 

@@ -83,8 +83,7 @@ fn ry_pi3k_state_validate(p: *RyPi3kState): Result {
     var k = 0;
     while (k < 3) {
         var value: f64 = load64(w + 8 * k);
-        var t, v = _ry_guard_fraction(name, value);
-        if (is_err_result(t) == 1) { return Err(v); }
+        _ry_guard_fraction(name, value)?;
         name = name + strlen(name) + 1;
         k = k + 1;
     }
@@ -100,14 +99,11 @@ fn ry_pi3k_config_validate(p: *RyPi3kConfig): Result {
     var k = 0;
     while (k < 9) {
         var value: f64 = load64(w + 8 * k);
-        var t = 0;
-        var v = 0;
         if (k == 1 || k == 4 || k == 7) {
-            t, v = _ry_guard_positive(name, value);
+            _ry_guard_positive(name, value)?;
         } else {
-            t, v = _ry_guard_non_negative(name, value);
+            _ry_guard_non_negative(name, value)?;
         }
-        if (is_err_result(t) == 1) { return Err(v); }
         name = name + strlen(name) + 1;
         k = k + 1;
     }

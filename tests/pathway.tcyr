@@ -8,9 +8,7 @@
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 include "src/integrate.cyr"
@@ -130,7 +128,7 @@ fn rel(a: f64, b: f64): f64 {
 # The ticks Rust's `(secs / dt) as usize` takes.
 fn count_of(secs: f64, dt: f64): i64 {
     var q: f64 = secs / dt;
-    return _ry_f64_to_u32(q);
+    return f64_to_u32_sat(q);
 }
 
 # ── the captured events ──
@@ -167,7 +165,7 @@ fn validation() {
     ry_network_environment_default(&e);
     assert(net_ok(&n) == 1 && cfg_ok(&c) == 1 && env_ok(&e) == 1, "the defaults validate");
     # Rust's seven bad cofactors: ATP NaN, ADP -1, the ratio 0 and NaN, oxygen 1.5 and NaN, malonyl-CoA -0.01.
-    var nan: f64 = _ry_nan();
+    var nan: f64 = F64_NAN;
     var refused = 0;
     var k = 0;
     while (k < 7) {
@@ -417,8 +415,8 @@ fn hardening() {
     ry_network_config_default(&c);
     ry_metabolic_network_default(&d);
     ry_network_flux_default(&zero);
-    var inf: f64 = _RY_INF;
-    var nan: f64 = _ry_nan();
+    var inf: f64 = F64_INFINITY;
+    var nan: f64 = F64_NAN;
     var k = 0;
     while (k < 5) {
         var dt: f64 = 0.0;
@@ -621,7 +619,7 @@ fn settle(n: *RyMetabolicNetwork, c: *RyNetworkConfig, e: *RyNetworkEnvironment,
     ry_metabolic_network_default(n);
     var q: f64 = secs / dt;
     var r: f64 = f64_round(q);
-    ticks_in(n, c, e, _ry_f64_to_u32(r), dt);
+    ticks_in(n, c, e, f64_to_u32_sat(r), dt);
     return 0;
 }
 
@@ -689,10 +687,10 @@ fn physiology() {
         k = k + 1;
     }
     var floor: f64 = 0.000000001;
-    var b1: f64 = _ry_max(before.atp, floor);
-    var b2: f64 = _ry_max(before.glycolysis.pyruvate, floor);
-    var b3: f64 = _ry_max(before.tca.acetyl_coa, floor);
-    var b4: f64 = _ry_max(before.glycolysis.g6p, floor);
+    var b1: f64 = f64_max(before.atp, floor);
+    var b2: f64 = f64_max(before.glycolysis.pyruvate, floor);
+    var b3: f64 = f64_max(before.tca.acetyl_coa, floor);
+    var b4: f64 = f64_max(before.glycolysis.g6p, floor);
     var d1: f64 = f64_abs((n.atp - before.atp) / b1);
     var d2: f64 = f64_abs((n.glycolysis.pyruvate - before.glycolysis.pyruvate) / b2);
     var d3: f64 = f64_abs((n.tca.acetyl_coa - before.tca.acetyl_coa) / b3);
@@ -774,7 +772,7 @@ fn steady() {
     assert(none == 0 && memeq(&f, &zero, 496) == 1 && memeq(&n, &d, 264) == 1, "max_steps 0: no tick runs");
     ry_metabolic_network_default(&n);
     var one = ry_metabolic_network_run_to_steady_state(&n, &c, 0.1, 0.001, 1, &f);
-    var inf: f64 = _RY_INF;
+    var inf: f64 = F64_INFINITY;
     ry_metabolic_network_default(&n);
     var twelve = ry_metabolic_network_run_to_steady_state(&n, &c, 0.1, inf, 1000, &f);
     ry_metabolic_network_default(&n);

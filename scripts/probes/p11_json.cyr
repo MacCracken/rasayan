@@ -5,26 +5,23 @@
 # - docs.tsv, `type case leaves json`: for each document, a hand-written writer per type (the field names in Rust's
 #   declaration order, as M1+'s codecs will write them) turns the leaf stream (serde's own walk of the value: f64
 #   bits, integers, chars, strings, None, enum indices, struct and array marks) into JSON text, f64s through
-#   src/fmtf.cyr's serde_json form (`null` for NaN and ±inf, as serde_json writes them) and strings escaped as
-#   serde_json escapes; the text must equal serde_json's byte for byte. Then bayan 1.11.1's `bayan_json_v_parse_buf`
+#   lib/float_text.cyr's serde_json form (`null` for NaN and ±inf, as serde_json writes them) and strings escaped as
+#   serde_json escapes; the text must equal serde_json's byte for byte. Then bayan's `bayan_json_v_parse_buf`
 #   reads serde_json's text, and the tree must hold the leaves: every f64 bit for bit (a non-finite one as null),
 #   strings and chars decoded byte for byte, integers, nulls, enum names.
-# - floats.tsv, `bits json display`: src/fmtf.cyr's serde_json form and Display form against serde_json's and Rust's
-#   text; `bayan_f64_parse` of serde_json's text against the bits; bayan's own printer (`bayan_f64_to_json`) against
-#   serde_json's text, measured.
+# - floats.tsv, `bits json display`: lib/float_text.cyr's serde_json form and Display form against serde_json's and
+#   Rust's text; `bayan_f64_parse` of serde_json's text against the bits; bayan's own printer (`bayan_f64_to_json`)
+#   against serde_json's text, measured.
 #
 # Prints a summary line per check; exits 1 when a writer or the float forms differ, or bayan misreads a document it
 # accepts (a document it refuses is counted and listed: port-parity.md §3, probe 11). The control build (-D P11_ALT)
 # writes each f64 member with bayan's own printer, and must fail.
 #
-# lib/bayan.cyr is vendored and locked through bote's graph (`cyrius deps --features mcp`) until M1's src/json.cyr adds
-# bayan to [deps] stdlib.
-#
 #   cargo run --release --locked --manifest-path scripts/oracle/Cargo.toml --bin probe_json
 #   cyrius build scripts/probes/p11_json.cyr build/probes/p11_json && ./build/probes/p11_json
 
 include "lib/bayan.cyr"
-include "src/fmtf.cyr"
+include "src/mathx.cyr"
 include "scripts/probes/probe_io.cyr"
 
 # ── the line cursor ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -139,6 +136,16 @@ fn _p11_f(bits): f64 {
     return x;
 }
 
+# How many NaN and ±inf values the current document holds.
+var _p11_nulls = 0;
+
+# Appends x in serde_json's form, `null` for NaN and ±inf, and counts those.
+fn _p11_num(sb, x: f64): i64 {
+    if (_ry_is_finite(x) == 0) { _p11_nulls = _p11_nulls + 1; }
+    fmt_float_serde(sb, x);
+    return 0;
+}
+
 # Appends an f64 member: serde_json's form, `null` for NaN and ±inf. The control build (-D P11_ALT) writes the
 # member with bayan's own printer instead, which the comparison must catch.
 fn _w_f64(sb, name, first): i64 {
@@ -148,8 +155,7 @@ fn _w_f64(sb, name, first): i64 {
     var bn = bayan_f64_to_json(_lv_f64(), &buf);
     _p11_put(sb, &buf, bn);
     #else
-    var x: f64 = _p11_f(_lv_f64());
-    _ry_fmt_f64_json(sb, x);
+    _p11_num(sb, _p11_f(_lv_f64()));
     #endif
     return 0;
 }
@@ -222,8 +228,7 @@ fn _w_opt_f64(sb, name, first): i64 {
         }
         _lv_at = save;
     }
-    var x: f64 = _p11_f(_lv_f64());
-    _ry_fmt_f64_json(sb, x);
+    _p11_num(sb, _p11_f(_lv_f64()));
     return 0;
 }
 
@@ -391,8 +396,7 @@ fn _w_glycolysis_flux(sb): i64 {
     var i = 0;
     while (i < 10) {
         if (i > 0) { str_builder_putc(sb, 44); }
-        var x: f64 = _p11_f(_lv_f64());
-        _ry_fmt_f64_json(sb, x);
+        _p11_num(sb, _p11_f(_lv_f64()));
         i = i + 1;
     }
     _lv_mark(93);
@@ -516,14 +520,15 @@ fn _r_walk(v, kind): i64 {
         return 1;
     }
     if (c == 117) {
-        if (t != JTAG_INT) { return 0; }
+        # JTAG_UINT holds 2^63 to 2^64 - 1, a usize's upper half, as the unsigned word's bits.
+        if (t != JTAG_INT && t != JTAG_UINT) { return 0; }
         var u = 0;
         var d = 2;
         while (d < n) {
             u = (u * 10) + (load8(_pio_buf + p + d) - 48);
             d = d + 1;
         }
-        if (bayan_json_v_int(v) != u) { return 0; }
+        if (bayan_json_v_uint(v) != u) { return 0; }
         return 1;
     }
     if (c == 115 || c == 99) { return _r_hexeq(v, p + 2, n - 2); }
@@ -584,7 +589,7 @@ fn p11_docs(): i64 {
         _lv_at = lp;
         _lv_end = lp + load64(&lvl);
         _lv_bad = 0;
-        _ry_json_nonfinite = 0;
+        _p11_nulls = 0;
         var known = _p11_write(sb, _pio_buf + tp, load64(&tyl));
         if (known == 0 || _lv_bad != 0 || _lv_at < _lv_end) { _lv_bad = 1; }
         var eq = 0;
@@ -605,8 +610,8 @@ fn p11_docs(): i64 {
                 println("");
             }
         }
-        # A document with a non-finite f64 holds `null` there, as serde_json writes it (fmtf counts each).
-        if (_ry_json_nonfinite > 0) { nulls = nulls + 1; }
+        # A document with a non-finite f64 holds `null` there, as serde_json writes it (_p11_num counts each).
+        if (_p11_nulls > 0) { nulls = nulls + 1; }
         var v = bayan_json_v_parse_buf(_pio_buf + jp, jn);
         if (v == 0) {
             refused = refused + 1;
@@ -680,11 +685,11 @@ fn p11_floats(): i64 {
         var jn = load64(&jl);
         var dn = load64(&dl);
         store64(sb + 8, 0);
-        _ry_fmt_f64_json(sb, x);
+        fmt_float_serde(sb, x);
         if (load64(sb + 8) != jn || memeq(load64(sb), _pio_buf + jp, jn) == 0) {
             json_ne = json_ne + 1;
             if (json_ne <= 5) {
-                print("  fmtf json ", 12);
+                print("  text json ", 12);
                 print(load64(sb), load64(sb + 8));
                 print(" serde_json ", 12);
                 print(_pio_buf + jp, jn);
@@ -692,11 +697,11 @@ fn p11_floats(): i64 {
             }
         }
         store64(sb + 8, 0);
-        _ry_fmt_f64_display(sb, x);
+        fmt_float_display(sb, x);
         if (load64(sb + 8) != dn || memeq(load64(sb), _pio_buf + dp, dn) == 0) {
             disp_ne = disp_ne + 1;
             if (disp_ne <= 5) {
-                print("  fmtf display ", 15);
+                print("  text display ", 15);
                 print(load64(sb), load64(sb + 8));
                 print(" rust ", 6);
                 print(_pio_buf + dp, dn);
@@ -714,8 +719,8 @@ fn p11_floats(): i64 {
         }
     }
     pio_say("probe 11: doubles ", n);
-    pio_say("probe 11: fmtf serde_json form differs ", json_ne);
-    pio_say("probe 11: fmtf Display form differs ", disp_ne);
+    pio_say("probe 11: serde_json form differs ", json_ne);
+    pio_say("probe 11: Display form differs ", disp_ne);
     pio_say("probe 11: bayan_f64_parse of serde_json's text misreads (of the finite ones) ", parse_ne);
     pio_say("probe 11: finite doubles parsed ", parsed);
     pio_say("probe 11: bayan_f64_to_json differs from serde_json (measured) ", bayan_ne);

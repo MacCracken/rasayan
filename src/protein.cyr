@@ -10,7 +10,7 @@
 #
 # Every operation is in Rust's order: tests/golden/protein.tsv compares each function with the oracle's bit for bit
 # where only + − × ÷ run (classes A and B) and at 0 ulp against the corrected oracle where the Henderson-Hasselbalch
-# charge calls `powf` (class C, ADR 0003: `_ry_cr_pow`).
+# charge calls `powf` (class C, ADR 0003: `ganita_f64_pow_cr`).
 #
 # The Cyrius forms (ADR 0002 rows 1–3, 10):
 # - AminoAcid is a struct (RyAminoAcid), filled from the generated table (src/protein_data.cyr) by
@@ -180,7 +180,7 @@ fn ry_molecular_weight(seq, n, out): i64 {
 #must_use
 fn ry_composition(seq, n, out, cap): Result {
     var counts[208];
-    _ry_zero_words(&counts, 26);
+    memset(&counts, 0, 208);
     var i = 0;
     while (i < n) {
         var c = load8(seq + i);
@@ -218,7 +218,7 @@ fn ry_composition(seq, n, out, cap): Result {
 # R), each saturating at u32::MAX as Rust's. strict 1: 1, or 0 when any character is not a standard code (Rust's
 # `IonizableCounts::strict`); strict 0: other characters are ignored, and the result is 1 (`lenient`).
 fn _ry_protein_counts(seq, n, strict, counts): i64 {
-    _ry_zero_words(counts, 7);
+    memset(counts, 0, 56);
     var i = 0;
     while (i < n) {
         var c = load8(seq + i);
@@ -309,10 +309,10 @@ fn _ry_protein_charge_at(counts, ph: f64, pka): f64 {
     var nt: f64 = load64(pka);
     var ct: f64 = load64(pka + 8);
     var x: f64 = ph - nt;
-    var p: f64 = _ry_cr_pow(10.0, x);
+    var p: f64 = ganita_f64_pow_cr(10.0, x);
     var charge: f64 = 1.0 / (1.0 + p);
     x = ct - ph;
-    p = _ry_cr_pow(10.0, x);
+    p = ganita_f64_pow_cr(10.0, x);
     var acid: f64 = 1.0 / (1.0 + p);
     charge = charge - acid;
     var k = 0;
@@ -324,12 +324,12 @@ fn _ry_protein_charge_at(counts, ph: f64, pka): f64 {
             var gp: f64 = load64(pka + 16 + 8 * k);
             if (sign > 0.0) {
                 x = ph - gp;
-                p = _ry_cr_pow(10.0, x);
+                p = ganita_f64_pow_cr(10.0, x);
                 var base: f64 = nf / (1.0 + p);
                 charge = charge + base;
             } else {
                 x = gp - ph;
-                p = _ry_cr_pow(10.0, x);
+                p = ganita_f64_pow_cr(10.0, x);
                 var acidic: f64 = nf / (1.0 + p);
                 charge = charge - acidic;
             }

@@ -146,8 +146,7 @@ fn ry_hormonal_state_validate(p: *RyHormonalState): Result {
     var k = 0;
     while (k < 6) {
         var value: f64 = load64(w + 8 * k);
-        var t, v = _ry_guard_non_negative(name, value);
-        if (is_err_result(t) == 1) { return Err(v); }
+        _ry_guard_non_negative(name, value)?;
         name = name + strlen(name) + 1;
         k = k + 1;
     }
@@ -175,14 +174,11 @@ fn ry_hormonal_config_validate(p: *RyHormonalConfig): Result {
         while (k < 20) {
             if (_ry_hormonal_is_divisor(k) == pass) {
                 var value: f64 = load64(w + 8 * k);
-                var t = 0;
-                var v = 0;
                 if (pass == 1) {
-                    t, v = _ry_guard_positive(name, value);
+                    _ry_guard_positive(name, value)?;
                 } else {
-                    t, v = _ry_guard_non_negative(name, value);
+                    _ry_guard_non_negative(name, value)?;
                 }
-                if (is_err_result(t) == 1) { return Err(v); }
             }
             name = name + strlen(name) + 1;
             k = k + 1;
@@ -249,7 +245,7 @@ fn _ry_hormonal_state_tick_with_acth_feedback(p: *RyHormonalState, c: *RyHormona
     var oxy: f64 = _ry_integrate_produce_decay(p.oxytocin, v_oxytocin, c.oxytocin_degradation_rate, dt);
     p.oxytocin = oxy;
     # BDNF: basal + activity-dependent.
-    var above_rest: f64 = _ry_max(neural_activity - 1.0, 0.0);
+    var above_rest: f64 = f64_max(neural_activity - 1.0, 0.0);
     var v_bdnf: f64 = c.bdnf_basal_rate + c.bdnf_activity_gain * above_rest;
     var bdnf: f64 = _ry_integrate_produce_decay(p.bdnf, v_bdnf, c.bdnf_degradation_rate, dt);
     p.bdnf = bdnf;

@@ -8,9 +8,7 @@
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 include "src/integrate.cyr"
@@ -31,8 +29,8 @@ fn near(a: f64, b: f64, tol: f64) {
 
 # NaN (k 0), +inf (1), -inf (2): the non-finite values of Rust's hardening tests.
 fn nonfinite(k): f64 {
-    if (k == 0) { return _ry_nan(); }
-    var inf: f64 = _RY_INF;
+    if (k == 0) { return F64_NAN; }
+    var inf: f64 = F64_INFINITY;
     if (k == 1) { return inf; }
     return -inf;
 }
@@ -130,7 +128,7 @@ fn validation() {
     var t1, v1 = ry_tca_state_validate(&s);
     assert_eq(v1, RY_ERR_NEGATIVE_CONCENTRATION, "negative citrate is refused");
     ry_tca_state_default(&s);
-    s.malate = _ry_nan();
+    s.malate = F64_NAN;
     var t2, v2 = ry_tca_state_validate(&s);
     assert_eq(v2, RY_ERR_NON_FINITE, "a NaN malate is refused");
     ry_tca_config_default(&c);
@@ -138,19 +136,19 @@ fn validation() {
     assert_eq(is_ok(t3), 1, "the default config validates");
     # Rust's nine cases: pdh_vmax NaN, cs_vmax -0.1, pdh_km_pyruvate 0, cs_ki_citrate 0, kgdh_ki_succoa 0,
     # energy_half_inhibition 0, idh_adp_ka inf, idh_hill_n NaN, idh_adp_max_activation 0.9.
-    var inf: f64 = _RY_INF;
-    assert_eq(cfg_ok_with(0, _ry_nan()), 0, "pdh_vmax NaN");
+    var inf: f64 = F64_INFINITY;
+    assert_eq(cfg_ok_with(0, F64_NAN), 0, "pdh_vmax NaN");
     assert_eq(cfg_ok_with(2, -0.1), 0, "cs_vmax -0.1");
     assert_eq(cfg_ok_with(1, 0.0), 0, "pdh_km_pyruvate 0");
     assert_eq(cfg_ok_with(6, 0.0), 0, "cs_ki_citrate 0");
     assert_eq(cfg_ok_with(18, 0.0), 0, "kgdh_ki_succoa 0");
     assert_eq(cfg_ok_with(31, 0.0), 0, "energy_half_inhibition 0");
     assert_eq(cfg_ok_with(14, inf), 0, "idh_adp_ka inf");
-    assert_eq(cfg_ok_with(13, _ry_nan()), 0, "idh_hill_n NaN");
+    assert_eq(cfg_ok_with(13, F64_NAN), 0, "idh_hill_n NaN");
     assert_eq(cfg_ok_with(15, 0.9), 0, "idh_adp_max_activation 0.9");
     # The order picks the error: the divisors before the fold change, which sits between them in the struct.
     ry_tca_config_default(&c);
-    c.idh_adp_max_activation = _ry_nan();
+    c.idh_adp_max_activation = F64_NAN;
     c.energy_half_inhibition = 0.0;
     var t4, v4 = ry_tca_config_validate(&c);
     assert_eq(v4, RY_ERR_INVALID_PARAMETER, "a divisor is checked before the fold change");
@@ -269,10 +267,10 @@ fn hardening() {
         var atp: f64 = 6.0;
         var adp: f64 = 0.5;
         var nad: f64 = 700.0;
-        if (j == 0) { pyr = _ry_nan(); }
-        if (j == 1) { atp = _ry_nan(); }
-        if (j == 2) { adp = _ry_nan(); }
-        if (j == 3) { nad = _ry_nan(); }
+        if (j == 0) { pyr = F64_NAN; }
+        if (j == 1) { atp = F64_NAN; }
+        if (j == 2) { adp = F64_NAN; }
+        if (j == 3) { nad = F64_NAN; }
         if (j == 4) {
             pyr = nonfinite(1);
             atp = -1.0;
@@ -293,7 +291,7 @@ fn hardening() {
         j = j + 1;
     }
     ry_tca_state_default(&s);
-    ry_tca_state_tick(&s, &c, _ry_nan(), 6.0, 0.5, 700.0, 0.1, &f);
+    ry_tca_state_tick(&s, &c, F64_NAN, 6.0, 0.5, 700.0, 0.1, &f);
     var none: f64 = f.pyruvate_consumed;
     assert(none == 0.0, "a NaN pyruvate supply feeds nothing into PDH");
     return 0;
@@ -412,7 +410,7 @@ fn coupling() {
         var pyr: f64 = g.pyruvate;
         ry_tca_state_tick(&t, &tc, pyr, 6.0, 0.5, 700.0, 0.1, &tf);
         var left: f64 = g.pyruvate - tf.pyruvate_consumed;
-        var kept: f64 = _ry_max(left, 0.0);
+        var kept: f64 = f64_max(left, 0.0);
         g.pyruvate = kept;
         nadh = nadh + (gf.nadh_produced + tf.nadh_produced);
         made = made + (gf.net_atp + tf.gtp_produced);

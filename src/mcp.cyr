@@ -17,7 +17,7 @@
 # read-only (bote's `ann_read_only()`, Rust's `ToolAnnotations::read_only()`). A handler reads its arguments as
 # serde_json's `Value` accessors read them (`as_f64` takes a float or an integer, `as_i64` an integer, `as_str` a
 # string; a missing key or another JSON type is absent) and answers the record Rust's `json!` builds, written as
-# serde_json writes a `Value` (object keys sorted, f64s in serde_json's form): bote 3.8.15 sends it as one text block
+# serde_json writes a `Value` (object keys sorted, f64s in serde_json's form): bote 3.9.0 sends it as one text block
 # (ADR 0002 rows 11–13). Errors are `{"error": "…"}` records, as Rust's. Every handler builds on the request's
 # allocator (`bote_req_alloc()`: an arena the transport resets), its `_a` form on the caller's.
 #
@@ -162,41 +162,32 @@ fn _ry_mcp_min(a, b): i64 {
 }
 
 # The argument tree of the `n`-byte document at `args` on allocator `a` (0 when absent or not one JSON value: every
-# argument then reads as absent).
+# argument then reads as absent). bayan's own rules, not _ry_jr_parse's: a serde_json `Value` holds every member, so a
+# number past the largest double anywhere refuses the document, as serde_json does. A key given twice does too, where
+# serde_json keeps the last.
 #must_use
 fn _ry_mcp_parse(a, args, n): i64 {
     if (args == 0 || n <= 0) { return 0; }
-    return _ry_jr_parse(a, args, n);
+    var ps[_JP_STATE_SIZE];
+    return bayan_json_v_parse_ctx_a(a, &ps, args, n);
 }
 
-# Argument `key` (a C string) as serde_json's `as_f64` reads it: (1, the value) for a float or an integer (converted
-# to the nearest f64), (0, 0) for anything else or none.
+# Argument `key` (a C string) as serde_json's `as_f64` reads it: (1, the value) for a float or an integer of any size
+# (converted to the nearest f64), (0, 0) for anything else or none.
 fn _ry_mcp_f64(v, key): (i64, f64) {
     var x = bayan_json_v_obj_get_by_cstr(v, key);
     if (x == 0) { return (0, 0.0); }
     var t = bayan_json_v_tag(x);
-    if (t == JTAG_FLOAT) {
-        var f: f64 = bayan_json_v_float(x);
-        return (1, f);
-    }
-    if (t == JTAG_INT) {
-        var g: f64 = f64_from(bayan_json_v_int(x));
-        return (1, g);
-    }
-    return (0, 0.0);
+    if (t != JTAG_FLOAT && t != JTAG_INT && t != JTAG_UINT) { return (0, 0.0); }
+    var f: f64 = bayan_json_v_float(x);
+    return (1, f);
 }
 
-# Argument `key` as serde_json's `as_str` reads it: the Str, or 0 for anything else or none. A string whose bytes are
-# not UTF-8 is none too: serde_json refuses such a document before a Rust handler sees it, and bote passes the bytes
-# through (2.0.1; a 2.0.0 handler read them, and the ptm and domain replies could then carry bytes the scan never
-# wrote).
+# Argument `key` as serde_json's `as_str` reads it: the Str, UTF-8 (a document holding any other string is refused
+# whole, as serde_json refuses it), or 0 for anything else or none.
 #must_use
 fn _ry_mcp_str(v, key): i64 {
-    var x = bayan_json_v_obj_get_by_cstr(v, key);
-    if (x == 0 || bayan_json_v_tag(x) != JTAG_STR) { return 0; }
-    var s = bayan_json_v_str(x);
-    if (_ry_utf8_valid(str_data(s), str_len(s)) == 0) { return 0; }
-    return s;
+    return bayan_json_v_str(bayan_json_v_obj_get_by_cstr(v, key));
 }
 
 # Argument `key` as serde_json's `as_i64` reads it: (1, n) for an integer, (0, 0) for anything else or none.
@@ -259,30 +250,25 @@ fn _ry_mcp_scalar(p, len): i64 {
 # Appends the `n` bytes at `p` to builder `sb` on allocator `a` as they are (a message under construction): 0, or -1.
 fn _ry_mcp_raw(a, sb, p, n): i64 {
     if (n <= 0) { return 0; }
-    if (_sb_grow_a(a, sb, n) != 0) { return 0 - 1; }
-    memcpy(load64(sb) + load64(sb + 8), p, n);
-    store64(sb + 8, load64(sb + 8) + n);
-    return 0;
+    var t[16];
+    store64(&t, p);
+    store64(&t + 8, n);
+    return str_builder_add_a(a, sb, &t);
 }
 
 # Appends the C string `s` as it is: 0, or -1.
 fn _ry_mcp_rawc(a, sb, s): i64 {
-    return _ry_mcp_raw(a, sb, s, strlen(s));
+    return str_builder_add_cstr_a(a, sb, s);
 }
 
 # Appends the integer `n` in decimal: 0, or -1.
 fn _ry_mcp_rawi(a, sb, n): i64 {
-    if (_sb_grow_a(a, sb, 24) != 0) { return 0 - 1; }
-    str_builder_add_int(sb, n);
-    return 0;
+    return str_builder_add_int_a(a, sb, n);
 }
 
-# Appends x in Rust's Display form (`inf`, `NaN`, `1e300` as its 301 digits): 0, or -1. The reserve is the longest
-# Display form, −5e-324's 327 bytes, so the write never grows the builder past it (2.0.0 reserved 40).
+# Appends x in Rust's Display form (`inf`, `NaN`, `1e300` as its 301 digits): 0, or -1.
 fn _ry_mcp_rawf(a, sb, x: f64): i64 {
-    if (_sb_grow_a(a, sb, 336) != 0) { return 0 - 1; }
-    _ry_fmt_f64_display(sb, x);
-    return 0;
+    return fmt_float_display_a(a, sb, x);
 }
 
 # Finishes reply `sb` (the `e` of its writes): the NUL-terminated text, or the out-of-memory reply.
@@ -864,16 +850,16 @@ fn _ry_mcp_chou_fasman(a, seq, len): i64 {
     var e = _ry_jw_key(a, sb, "per_residue", 1);
     e = e | _ry_jw_reserve(a, sb, 4 * count + 2);
     if (e == 0) {
-        str_builder_putc(sb, 91);
+        str_builder_putc_a(a, sb, 91);
         k = 0;
         while (k < count) {
-            if (k > 0) { str_builder_putc(sb, 44); }
-            str_builder_putc(sb, 34);
-            str_builder_putc(sb, load8(buf + k));
-            str_builder_putc(sb, 34);
+            if (k > 0) { str_builder_putc_a(a, sb, 44); }
+            str_builder_putc_a(a, sb, 34);
+            str_builder_putc_a(a, sb, load8(buf + k));
+            str_builder_putc_a(a, sb, 34);
             k = k + 1;
         }
-        str_builder_putc(sb, 93);
+        str_builder_putc_a(a, sb, 93);
     }
     e = e | _ry_jw_key(a, sb, "prediction", 0);
     e = e | _ry_jw_str(a, sb, buf, count);

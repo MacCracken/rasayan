@@ -87,7 +87,7 @@ fn ry_beta_ox_config_default(out: *RyBetaOxConfig) {
 
 # Fills *out with the zero flux (every field +0). Mirrors the derived `BetaOxFlux::default()`.
 fn ry_beta_ox_flux_default(out: *RyBetaOxFlux) {
-    _ry_zero_words(out, sizeof(RyBetaOxFlux) / 8);
+    memset(out, 0, sizeof(RyBetaOxFlux));
     return 0;
 }
 
@@ -133,10 +133,8 @@ fn _ry_beta_ox_config_acetyl_carbon_equivalents(c: *RyBetaOxConfig): f64 {
 fn ry_beta_ox_state_validate(p: *RyBetaOxState): Result {
     var acyl: f64 = p.acyl_coa;
     var ffa: f64 = p.free_fatty_acid;
-    var t1, v1 = _ry_guard_non_negative("acyl_coa", acyl);
-    if (is_err_result(t1) == 1) { return Err(v1); }
-    var t2, v2 = _ry_guard_non_negative("free_fatty_acid", ffa);
-    if (is_err_result(t2) == 1) { return Err(v2); }
+    _ry_guard_non_negative("acyl_coa", acyl)?;
+    _ry_guard_non_negative("free_fatty_acid", ffa)?;
     return Ok(0);
 }
 
@@ -162,16 +160,11 @@ fn ry_beta_ox_config_validate(p: *RyBetaOxConfig): Result {
     var ak: f64 = p.activation_km;
     var ck: f64 = p.cycle_km;
     var ki: f64 = p.cpt1_ki_malonyl_coa;
-    var t1, v1 = _ry_guard_non_negative("activation_vmax", av);
-    if (is_err_result(t1) == 1) { return Err(v1); }
-    var t2, v2 = _ry_guard_non_negative("cycle_vmax", cv);
-    if (is_err_result(t2) == 1) { return Err(v2); }
-    var t3, v3 = _ry_guard_positive("activation_km", ak);
-    if (is_err_result(t3) == 1) { return Err(v3); }
-    var t4, v4 = _ry_guard_positive("cycle_km", ck);
-    if (is_err_result(t4) == 1) { return Err(v4); }
-    var t5, v5 = _ry_guard_positive("cpt1_ki_malonyl_coa", ki);
-    if (is_err_result(t5) == 1) { return Err(v5); }
+    _ry_guard_non_negative("activation_vmax", av)?;
+    _ry_guard_non_negative("cycle_vmax", cv)?;
+    _ry_guard_positive("activation_km", ak)?;
+    _ry_guard_positive("cycle_km", ck)?;
+    _ry_guard_positive("cpt1_ki_malonyl_coa", ki)?;
     return Ok(0);
 }
 
@@ -186,7 +179,7 @@ fn ry_beta_ox_config_validate(p: *RyBetaOxConfig): Result {
 fn ry_beta_ox_state_tick(p: *RyBetaOxState, c: *RyBetaOxConfig, malonyl_in: f64, nad_in: f64, dt: f64,
   out: *RyBetaOxFlux) {
     if (_ry_guard_valid_dt(dt) == 0) {
-        _ry_zero_words(out, sizeof(RyBetaOxFlux) / 8);
+        memset(out, 0, sizeof(RyBetaOxFlux));
         return 0;
     }
     var malonyl_coa: f64 = _ry_guard_conc(malonyl_in);
@@ -197,7 +190,7 @@ fn ry_beta_ox_state_tick(p: *RyBetaOxState, c: *RyBetaOxConfig, malonyl_in: f64,
         _ry_trace_f3("rasayan::beta_oxidation", "beta_oxidation_tick", "dt", dt, "acyl_coa", acyl, "ffa", ffa);
     }
     var nad_scaled: f64 = nad_ratio / RY_RESTING_NAD_RATIO;
-    var nad_factor: f64 = _ry_min(nad_scaled, RY_MAX_NAD_FACTOR);
+    var nad_factor: f64 = f64_min(nad_scaled, RY_MAX_NAD_FACTOR);
     var cycles: f64 = f64_from(ry_beta_ox_config_cycles(c));
     var accoa_per_fa: f64 = _ry_beta_ox_config_acetyl_carbon_equivalents(c);
     # Activation: FFA + 2 ATP → acyl-CoA.

@@ -24,7 +24,7 @@ and the project could not verify itself without Rust — the dependency the port
    correctly rounded (MPFR) in the source's operation order — the value a correct implementation of the algorithm
    gives. The 218 rows the corrected-oracle files held were folded into the golden files; no `.cr.tsv` file exists
    and `validate.py` fails if one appears. Classes are unchanged: A and T bit-identical, B ≤ 2 ulp (expected 0), C 0
-   ulp — against the accurate value, which the port's correctly rounded `_ry_cr_*` primitives reach.
+   ulp — against the accurate value, which correctly rounded primitives (ganita's since 2.1.0: ADR 0003) reach.
 2. **rust-old/ is the functional spec.** It says what to port — every module, function, constant, default, error,
    check order, event and test — and is read as text (`validate.py`'s readers, `gen.py`, the surface-parity and
    Rust-test ledgers). It is never compiled or run, never edited, and the maintainer deletes it after the port.

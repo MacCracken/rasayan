@@ -5,7 +5,7 @@ Rust benchmark (48, `rust-old/benches/benchmarks.rs`) has its Cyrius twin with t
 
 - **Rust:** criterion on the frozen crate at tag `1.2.0` (`rust-old/bench-history.csv`, commit `adadf54`, run
   2026-11-17T01:47Z), rustc 1.100.0.
-- **Cyrius:** `cyrius bench` (`tests/rasayan.bcyr`) on cyrius 6.7.18, x86_64 ELF. Each operation runs in a batch of 10⁶
+- **Cyrius:** `cyrius bench` (`tests/rasayan.bcyr`) on cyrius 6.7.18, x86_64 ELF (the 2.1.0 section: 6.7.24). Each operation runs in a batch of 10⁶
   (fewer where noted) inside a plain loop whose result is kept, so every Cyrius number includes the loop and a call
   that criterion's inlined, black-boxed loop doesn't have (the `noop` row, 3 ns).
 - **Machine:** AMD Ryzen 7 5800H, Linux 7.2, both columns.
@@ -89,6 +89,43 @@ The smallest ratios, 1.7× to 3×, are the sequence functions: composition, the 
 Needleman-Wunsch and score_alignment. They are integer byte loops with no transcendental, where the two compilers
 are closest. The MCP tools and the ai client have no Rust benchmark: their Cyrius-only measurements are in the M8
 sections.
+
+## 2.1.0: cyrius 6.7.24
+
+The method was A/B: 2.0.1's tree built with cyrius 6.7.18 and 2.1.0's with 6.7.24, the three compiled benchmark programs
+(`rasayan`, `mcp`, `ai`) alternated old, new, new, old three times, each number the median of its six passes. Other
+projects' builds kept the machine busy (load 16–48, 16 threads), so every time here is about twice what the sections
+below measured on a quiet machine: compare the two columns with each other, not with the Rust column or an earlier
+section. The controls are `stdlib/f64_exp` and `stdlib/f64_ln`, x87 instructions that no compiler changes: 0.91 and
+0.97. A difference under 10% is no result.
+
+None of the 123 rows is slower. The median ratio is 0.60.
+
+| Benchmark | 2.0.1 on 6.7.18 | 2.1.0 on 6.7.24 | |
+|---|---|---|---|
+| an f64's serde_json text | 8.73 µs | 2.84 µs | 0.32× |
+| a document of ten f64 fields, written | 73.6 µs | 25.3 µs | 0.34× |
+| a trace event with three f64 fields, written | 12.2 µs | 4.36 µs | 0.36× |
+| MCP `tools/list` | 126.8 µs | 37.2 µs | 0.29× |
+| hill_equation | 356 ns | 189 ns | 0.53× |
+| enzyme_lookup | 157 ns | 86 ns | 0.54× |
+| glycolysis_tick | 1,701 ns | 983 ns | 0.58× |
+| network_tick | 11.52 µs | 6.83 µs | 0.59× |
+| signaling_tick | 1,618 ns | 1,040 ns | 0.64× |
+| needleman_wunsch_300 | 1,326 µs | 1,053 µs | 0.79× |
+
+A second A/B, two passes each at load 36–40, set 2.0.1's own sources built with 6.7.24 against 2.1.0: the median ratio
+is 0.98, so most of the gain is the compiler's and the stdlib's. What 2.1.0's own changes give:
+
+| Benchmark, both on 6.7.24 | 2.0.1's sources | 2.1.0 | |
+|---|---|---|---|
+| an f64's serde_json text | 5.87 µs | 3.00 µs | 0.51× |
+| an f64's Display text | 6.32 µs | 3.01 µs | 0.48× |
+| a document of ten f64 fields, written | 51.7 µs | 25.7 µs | 0.50× |
+| a trace event with three f64 fields, written | 8.56 µs | 4.47 µs | 0.52× |
+
+The rows `mathx/cr_exp`, `cr_expm1`, `cr_ln` and `cr_pow` are `ganita/exp_cr`, `expm1_cr`, `ln_cr` and `pow_cr` now, the
+stdlib's functions for the same values.
 
 ## 2.0.1: the P(-1) audit
 
@@ -381,9 +418,10 @@ measured at a load of about 20 and scaled by glycolysis_tick's factor, was ≈ 4
 
 The step is two producer runs (glycolysis, β-oxidation, amino-acid catabolism, TCA: about 1.5 µs quiet each), the
 two solves, the ETC step and the bookkeeping. Its fluxes first reached the tick through the stdlib's `memcpy`, which
-moves a byte at a time: 496 bytes cost 1.9 µs there and 65 ns by struct assignment, so the step's 392 bytes of nested
-fluxes and `tick`'s 496-byte copy were a quarter of a tick. They are struct assignments now, and the zeroing a word
-loop: `tick` went from 15.3 to 11.3 µs in the same loaded conditions, the same as one `step`.
+moved a byte at a time until cyrius 6.7.19: 496 bytes cost 1.9 µs there and 65 ns by struct assignment, so the step's
+392 bytes of nested fluxes and `tick`'s 496-byte copy were a quarter of a tick. They became struct assignments, and the
+zeroing a word loop (since 2.1.0 the stdlib's `memset`): `tick` went from 15.3 to 11.3 µs in the same loaded
+conditions, the same as one `step`.
 
 ## M6 part 1: MAPK
 

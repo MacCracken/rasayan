@@ -20,8 +20,8 @@ MPFR's primitives, independently of validate.py's models and its own MPFR bindin
 exactly those. A math row is one call (`f64::powf` is `pow`, since rasayan's four `10_f64.powf(x)` sites are pow, not
 exp10: scripts/oracle/README.md, "Where the math rows come from"; `f64::exp` is `exp`, `f64::ln` `log`, `f64::exp_m1`
 `expm1`). The module models (integrate, enzyme, …, calcium) are each module's operations in its source's order, every
-primitive through `P` (`Prims(True)`: MPFR's), Python's binary64 arithmetic around them. mathx_tables.py uses the same
-binding for src/mathx_data.cyr's tables.
+primitive through `P` (`Prims(True)`: MPFR's), Python's binary64 arithmetic around them. cr_verify.py and
+rounding_cases.py use the same binding.
 """
 import ctypes
 import ctypes.util

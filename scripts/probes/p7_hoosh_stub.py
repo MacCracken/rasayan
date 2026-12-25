@@ -5,7 +5,7 @@
 It binds 127.0.0.1 only, appends every request's raw bytes (request line, headers, body) to LOGFILE, each followed
 by a `\\n----\\n` line, and exits after MAX_REQUESTS requests (default 20) or 60 s without one. No external network.
 
-The answers are hoosh 2.12.3's, from its source (/home/macro/Repos/hoosh at tag 2.12.3):
+The answers are hoosh 2.12.3's, from its source (tag 2.12.3):
 - GET /v1/health: 200, `health_body` (src/lib/health.cyr): {"status":"ok","version":"2.12.3","providers_configured":1};
 - GET /v1/models: 200, `models_list_json` (src/lib/models.cyr): {"object":"list","data":[{"id":…,"object":"model",
   "owned_by":…}]};

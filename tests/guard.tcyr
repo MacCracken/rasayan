@@ -8,9 +8,7 @@
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 
@@ -75,8 +73,8 @@ fn rejects(v: f64, what) {
 # rust src/guard.rs: validators_reject_non_finite
 fn validators_reject_non_finite() {
     test_group("guard: validators_reject_non_finite");
-    var nan: f64 = _ry_nan();
-    var inf: f64 = _RY_INF;
+    var nan: f64 = F64_NAN;
+    var inf: f64 = F64_INFINITY;
     var ninf: f64 = -inf;
     rejects(nan, "NaN refused");
     rejects(inf, "+inf refused");
@@ -107,7 +105,7 @@ fn validators_ranges() {
     assert_eq(is_ok(t), 1, "at_least(1, 1) ok");
     t, c = _ry_guard_at_least("x", 0.99, 1.0);
     assert_eq(is_err_result(t), 1, "at_least(0.99, 1) refused");
-    var nan: f64 = _ry_nan();
+    var nan: f64 = F64_NAN;
     t, c = _ry_guard_non_negative("atp", nan);
     assert_eq(c, RY_ERR_NON_FINITE, "non_negative(NaN) is NonFinite, not NegativeConcentration");
     var m1: f64 = -1.0;
@@ -126,7 +124,7 @@ fn take_and_shift_cap_at_pool() {
     assert(r == 1.5, "take(2, 1.5) = 1.5");
     r = _ry_guard_take(0.5, 1.5);
     assert(r == 0.5, "take(0.5, 1.5) = 0.5");
-    var nan: f64 = _ry_nan();
+    var nan: f64 = F64_NAN;
     var m1: f64 = -1.0;
     r = _ry_guard_take(nan, 1.0);
     assert(r == 0.0, "take(NaN, 1) = 0");
@@ -156,8 +154,8 @@ fn take_and_shift_cap_at_pool() {
 fn dt_and_sanitizers() {
     test_group("guard: dt_and_sanitizers");
     assert_eq(_ry_guard_valid_dt(0.01), 1, "valid_dt(0.01)");
-    var nan: f64 = _ry_nan();
-    var inf: f64 = _RY_INF;
+    var nan: f64 = F64_NAN;
+    var inf: f64 = F64_INFINITY;
     var neg: f64 = -0.01;
     assert_eq(_ry_guard_valid_dt(0.0), 0, "valid_dt(0) is false");
     assert_eq(_ry_guard_valid_dt(neg), 0, "valid_dt(-0.01) is false");
@@ -218,8 +216,8 @@ fn refusal_events() {
     test_group("guard: refusal events are Rust's Display text");
     sakshi_set_emit_hook(&_ev_hook);
     sakshi_set_level(SK_DEBUG);
-    var nan: f64 = _ry_nan();
-    var inf: f64 = _RY_INF;
+    var nan: f64 = F64_NAN;
+    var inf: f64 = F64_INFINITY;
     var ninf: f64 = -inf;
     var m1: f64 = -1.0;
     var t, c = _ry_guard_finite("atp", nan);
@@ -283,7 +281,7 @@ fn error_display() {
     var c4 = _ry_fail_text(RY_ERR_UNKNOWN_PATHWAY, "pentose phosphate", 17);
     assert_eq(c4, RY_ERR_UNKNOWN_PATHWAY, "UnknownPathway's code");
     assert_eq(_ev_is("unknown metabolic pathway: pentose phosphate"), 1, "names the pathway");
-    var nan: f64 = _ry_nan();
+    var nan: f64 = F64_NAN;
     var c5 = _ry_fail_f(RY_ERR_NON_FINITE, "dt", nan, 0, 0, 0.0);
     assert_eq(c5, RY_ERR_NON_FINITE, "NonFinite's code");
     assert_eq(_ev_is("non-finite value: dt = NaN"), 1, "names dt and NaN");

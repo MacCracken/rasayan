@@ -8,9 +8,7 @@
 include "lib/bote-core.cyr"
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 include "src/integrate.cyr"
@@ -62,7 +60,7 @@ fn has(v, key) {
 fn num(v, key): f64 {
     var h, x = _ry_mcp_f64(v, key);
     if (h == 0) {
-        var nan: f64 = _ry_nan();
+        var nan: f64 = F64_NAN;
         return nan;
     }
     return x;
@@ -361,7 +359,7 @@ fn events() {
 }
 
 # A NUL-terminated `{"<key>":"<head><0xC2 and l bytes 0x80><tail>"<rest>}`: an argument string that is not UTF-8,
-# which serde_json refuses before a Rust handler sees it and bote passes through.
+# whose document serde_json refuses before a Rust handler sees it.
 fn raw_doc(key, head, l, tail, rest): i64 {
     var sb = str_builder_new();
     str_builder_add_cstr(sb, "{\"");
@@ -381,9 +379,10 @@ fn raw_doc(key, head, l, tail, rest): i64 {
     return str_data(str_builder_build(sb));
 }
 
-# 2.0.1: an argument string that is not UTF-8 reads as absent, as serde_json's refusal of the document; in 2.0.0 the
-# ptm and domain replies then carried 8 bytes of a buffer the scan never wrote. The scans' records are allocated for
-# the hits found, not for the worst case.
+# An argument string that is not UTF-8 refuses the whole document, as serde_json does, so every argument reads as absent
+# (2.0.1 read the others; the ptm and domain replies of 2.0.0 carried 8 bytes of a buffer the scan never wrote). bote
+# passes such a request's arguments through. The scans' records are allocated for the hits found, not for the worst
+# case.
 fn utf8_and_memory() {
     test_group("mcp: invalid UTF-8 arguments, exact scan records");
     var p1 = call(7, raw_doc("sequence", "N", 30, "SA", ""));
@@ -391,14 +390,23 @@ fn utf8_and_memory() {
     var m1 = call(4, raw_doc("sequence", "A", 2, "C", ",\"function\":\"molecular_weight\""));
     assert(p1 != 0 && err_has(p1, "missing 'sequence'") == 1, "ptm: a sequence that is not UTF-8 is refused");
     assert(d1 != 0 && err_has(d1, "missing 'sequence'") == 1, "domain: the same");
-    assert(m1 != 0 && err_has(m1, "requires: sequence") == 1, "protein: the same, in its usage text");
+    assert(m1 != 0 && err_has(m1, "missing 'function'") == 1, "protein: the same, its function with it");
     var s1 = call(6, "{\"function\":\"substitution\",\"residue_a\":\"\xF0\",\"residue_b\":\"A\"}");
     var lone = str_builder_new();
     str_builder_add_cstr(lone, "{\"function\":\"substitution\",\"residue_a\":\"");
     str_builder_putc(lone, 240);                 # a 4-byte lead alone: 2.0.0 read 3 bytes past it
     str_builder_add_cstr(lone, "\",\"residue_b\":\"A\"}");
     var s2 = call(6, str_data(str_builder_build(lone)));
-    assert(s2 != 0 && err_has(s2, "substitution requires") == 1, "a lone lead byte as a residue is refused");
+    assert(s2 != 0 && err_has(s2, "missing 'function'") == 1, "a lone lead byte as a residue is refused");
+    var d = dispatcher_new(tool_registry_new());
+    ry_register_tools(d);
+    var wire = str_builder_new();
+    str_builder_add_cstr(wire, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",");
+    str_builder_add_cstr(wire, "\"params\":{\"name\":\"rasayan_ptm\",\"arguments\":");
+    str_builder_add_cstr(wire, raw_doc("sequence", "N", 1, "SA\xFF", ""));
+    str_builder_add_cstr(wire, "}}");
+    var w = codec_process_message(str_data(str_builder_build(wire)), d, 0);
+    assert(w != 0 && contains(w, strlen(w), "missing 'sequence'") == 1, "and through bote");
     assert(s1 != 0, "the escaped form is a reply");
     # Valid UTF-8 scans as before: a 4-byte character fills a wildcard.
     var ok = call(7, "{\"sequence\":\"N\xF0\x9F\xA7\xACSA\"}");
@@ -419,6 +427,31 @@ fn utf8_and_memory() {
     return 0;
 }
 
+# What an arguments document may hold: serde_json's `Value` rules, and a key given twice refused where serde_json keeps
+# the last.
+fn argument_documents() {
+    test_group("mcp: argument documents");
+    var plain = call(5, "{\"function\":\"fick\",\"d\":1.0,\"dc\":2.0,\"dx\":4.0}");
+    assert(num(plain, "flux") == -0.5, "fick: -d dc/dx");
+    var unread = call(5, "{\"function\":\"fick\",\"d\":1.0,\"dc\":2.0,\"dx\":4.0,\"note\":[{\"a\":null}]}");
+    assert(num(unread, "flux") == -0.5, "a member no tool reads is ignored");
+    var big = call(5, "{\"function\":\"fick\",\"d\":18446744073709551615,\"dc\":-1,\"dx\":9223372036854775808}");
+    assert(num(big, "flux") == 2.0, "integers past i64 read as f64s: 2^64 / 2^63");
+    var twice = call(5, "{\"function\":\"fick\",\"d\":1.0,\"dc\":2.0,\"dx\":4.0,\"dx\":4.0}");
+    assert_eq(err_has(twice, "missing 'function'"), 1, "a key given twice refuses the document");
+    var over = call(5, "{\"function\":\"fick\",\"d\":1.0,\"dc\":2.0,\"dx\":4.0,\"note\":1e400}");
+    assert_eq(err_has(over, "missing 'function'"), 1, "a number past f64::MAX anywhere refuses it");
+    var num_name = call(5, "{\"function\":5,\"d\":1.0,\"dc\":2.0,\"dx\":4.0}");
+    assert_eq(err_has(num_name, "missing 'function'"), 1, "a number where a string belongs is no argument");
+    var str_d = call(5, "{\"function\":\"fick\",\"d\":\"1.0\",\"dc\":2.0,\"dx\":4.0}");
+    assert(str_d != 0 && has(str_d, "error") == 1 && has(str_d, "flux") == 0, "nor a string where a number belongs");
+    assert_eq(_ry_mcp_parse(default_alloc(), 0, 4), 0, "no document, whatever its length says");
+    var none = _ry_mcp_membrane_a(default_alloc(), 0, 0);
+    var reply = bayan_json_v_parse_buf(none, strlen(none));
+    assert_eq(err_has(reply, "missing 'function'"), 1, "a request with no arguments");
+    return 0;
+}
+
 # Runs the mcp suite.
 fn main() {
     alloc_init();
@@ -430,6 +463,7 @@ fn main() {
     tools();
     events();
     utf8_and_memory();
+    argument_documents();
     return assert_summary();
 }
 

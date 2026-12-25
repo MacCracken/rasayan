@@ -1,0 +1,166 @@
+# rounding tests (Cyrius-only): ganita's four correctly rounded functions rasayan computes on (ADR 0003), at the
+# arguments hardest to round and at a NaN.
+#
+# - Hard cases: every row of tests/rounding_data.cyr, whose results are MPFR's, compared bit for bit. The parity
+#   harness compares rasayan's formulas against the accurate oracle; these rows hold the functions themselves, on every
+#   target, against a reference that is neither Rust's nor ganita's. scripts/oracle/cr_verify.py samples millions more.
+# - NaN: IEEE 754-2019 §6.2, an operation on a signaling NaN delivers a quiet NaN, its sign and payload kept, which are
+#   glibc's bits. pow(sNaN, ±0) and pow(+1, sNaN) give a quiet NaN too, since §9.2.1's 1 is for a quiet NaN. These rows
+#   compare every bit, the payload and the quiet bit 2^51 included, which the parity harness's class-A rule (any NaN
+#   matches any NaN) would not. Where both operands are NaN, which one is kept is the target's rule (x86 the first
+#   operand, aarch64 the first signaling one), so those rows (expected 0) check only that the result is a quiet NaN.
+
+include "tests/ulp.cyr"
+include "tests/rounding_data.cyr"
+
+# 1 if bits is a quiet NaN: exponent all ones, quiet bit 2^51 set.
+#must_use
+fn is_qnan(bits): i64 {
+    if ((bits & 0x7FF8000000000000) == 0x7FF8000000000000) { return 1; }
+    return 0;
+}
+
+# got is exactly want, or for want = 0 any quiet NaN.
+fn assert_nan_bits(got, want, name) {
+    var ok = 0;
+    if (want == 0) {
+        ok = is_qnan(got);
+    } else {
+        if (got == want) { ok = 1; }
+    }
+    if (ok != 1) { ulp_print_pair(got, want); }
+    assert(ok, name);
+}
+
+# The one-argument functions, by number.
+enum Fn1 { FN_EXP; FN_EXPM1; FN_LN; FN1_COUNT; }
+
+# Function `fid` at x.
+#must_use
+fn cr1(fid, x: f64): f64 {
+    if (fid == FN_EXP) { return ganita_f64_exp_cr(x); }
+    if (fid == FN_EXPM1) { return ganita_f64_expm1_cr(x); }
+    return ganita_f64_ln_cr(x);
+}
+
+# The `n` (x, f x) rows at `t` for function `fid`, bit for bit.
+fn hard1(fid, t, n, name) {
+    var k = 0;
+    while (k < n) {
+        var x: f64 = load64(t + 16 * k);
+        var r: f64 = cr1(fid, x);
+        assert_bits_eq(r, load64(t + 16 * k + 8), name);
+        k = k + 1;
+    }
+    return 0;
+}
+
+# Every row of tests/rounding_data.cyr: 57 results MPFR rounded.
+fn test_hard_cases() {
+    test_group("hard-to-round arguments against MPFR");
+    hard1(FN_EXP, &_T_RN_EXP, _T_RN_EXP_N, "exp, correctly rounded");
+    hard1(FN_EXPM1, &_T_RN_EXPM1, _T_RN_EXPM1_N, "expm1, correctly rounded");
+    hard1(FN_LN, &_T_RN_LN, _T_RN_LN_N, "ln, correctly rounded");
+    var k = 0;
+    while (k < _T_RN_POW_N) {
+        var x: f64 = load64(&_T_RN_POW + 24 * k);
+        var y: f64 = load64(&_T_RN_POW + 24 * k + 8);
+        var r: f64 = ganita_f64_pow_cr(x, y);
+        assert_bits_eq(r, load64(&_T_RN_POW + 24 * k + 16), "pow, correctly rounded");
+        k = k + 1;
+    }
+}
+
+# (argument, expected) for the one-argument functions.
+var _T_SNAN1: i64[6] = {
+    0x7FF0000000000001, 0x7FF8000000000001,     # the smallest signaling payload, quieted
+    0xFFF4000000000ABC, 0xFFFC000000000ABC,     # negative, a high payload bit: sign and payload kept
+    0x7FF8000000000123, 0x7FF8000000000123      # a quiet NaN comes back as it is
+};
+
+# pow: (x, y, expected).
+var _T_SNAN_POW: i64[42] = {
+    0x7FF0000000000001, 0x0000000000000000, 0x7FF8000000000001,   # pow(sNaN, +0): quiet, not 1
+    0x7FF0000000000001, 0x8000000000000000, 0x7FF8000000000001,   # pow(sNaN, -0)
+    0x3FF0000000000000, 0x7FF0000000000001, 0x7FF8000000000001,   # pow(+1, sNaN): quiet, not 1
+    0xFFF4000000000ABC, 0x3FF0000000000000, 0xFFFC000000000ABC,   # pow(-sNaN, 1): sign and payload kept
+    0x4000000000000000, 0xFFF4000000000ABC, 0xFFFC000000000ABC,   # pow(2, -sNaN)
+    0xBFF0000000000000, 0x7FF0000000000001, 0x7FF8000000000001,   # pow(-1, sNaN)
+    0x7FF0000000000001, 0x7FF0000000000000, 0x7FF8000000000001,   # pow(sNaN, +inf)
+    0x0000000000000000, 0x7FF0000000000001, 0x7FF8000000000001,   # pow(+0, sNaN)
+    0x7FF8000000000123, 0x0000000000000000, 0x3FF0000000000000,   # pow(qNaN, +0) = 1
+    0x3FF0000000000000, 0x7FF8000000000123, 0x3FF0000000000000,   # pow(+1, qNaN) = 1
+    0x7FF8000000000123, 0x4000000000000000, 0x7FF8000000000123,   # pow(qNaN, 2): x
+    0x7FF0000000000001, 0x7FF8000000000123, 0,                     # two NaNs: a quiet NaN
+    0x7FF8000000000123, 0x7FF0000000000001, 0,
+    0x7FF0000000000001, 0xFFF4000000000ABC, 0
+};
+
+# A NaN argument of each function.
+fn test_nan() {
+    test_group("a NaN argument (IEEE 754-2019 §6.2)");
+    var k = 0;
+    while (k < 3) {
+        var x: f64 = load64(&_T_SNAN1 + 16 * k);
+        var fid = 0;
+        while (fid < FN1_COUNT) {
+            var a: f64 = cr1(fid, x);
+            assert_nan_bits(a, load64(&_T_SNAN1 + 16 * k + 8), "NaN in: exp, expm1, ln");
+            fid = fid + 1;
+        }
+        k = k + 1;
+    }
+    k = 0;
+    while (k < 14) {
+        var px: f64 = load64(&_T_SNAN_POW + 24 * k);
+        var py: f64 = load64(&_T_SNAN_POW + 24 * k + 8);
+        var p: f64 = ganita_f64_pow_cr(px, py);
+        assert_nan_bits(p, load64(&_T_SNAN_POW + 24 * k + 16), "NaN in: pow");
+        k = k + 1;
+    }
+}
+
+# A NaN result of an invalid operation on non-NaN arguments is the positive default NaN on every target (ln of a
+# negative, pow of a negative base with a non-integer exponent); ±∞ and the exact cases keep their bits.
+fn test_specials() {
+    test_group("special values");
+    var m1: f64 = -1.0;
+    var l1: f64 = ganita_f64_ln_cr(m1);
+    assert_nan_bits(l1, 0x7FF8000000000000, "ln(-1) is the default NaN");
+    var ninf: f64 = m1 / 0.0;
+    var l3: f64 = ganita_f64_ln_cr(ninf);
+    assert_nan_bits(l3, 0x7FF8000000000000, "ln(-inf) is the default NaN");
+    var z: f64 = 0.0;
+    var l4: f64 = ganita_f64_ln_cr(z);
+    assert_bits_eq(l4, 0xFFF0000000000000, "ln(+0) = -inf");
+    var b: f64 = -2.0;
+    var e: f64 = 0.5;
+    var p1: f64 = ganita_f64_pow_cr(b, e);
+    assert_nan_bits(p1, 0x7FF8000000000000, "pow(-2, 0.5) is the default NaN");
+    var pinf: f64 = 1.0 / 0.0;
+    var x1: f64 = ganita_f64_exp_cr(pinf);
+    assert_bits_eq(x1, 0x7FF0000000000000, "exp(+inf) = +inf");
+    var x2: f64 = ganita_f64_exp_cr(ninf);
+    assert_bits_eq(x2, 0x0000000000000000, "exp(-inf) = +0");
+    var x3: f64 = ganita_f64_expm1_cr(ninf);
+    assert_bits_eq(x3, 0xBFF0000000000000, "expm1(-inf) = -1");
+    var nz: f64 = _T_RN_NZ;
+    var x4: f64 = ganita_f64_expm1_cr(nz);
+    assert_bits_eq(x4, 0x8000000000000000, "expm1(-0) = -0");
+}
+
+# −0.0.
+var _T_RN_NZ: f64 = 0x8000000000000000;
+
+# Runs every group and returns the failure count.
+fn main() {
+    alloc_init();
+    test_hard_cases();
+    test_nan();
+    test_specials();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -100,8 +100,8 @@ the level before any field is formatted.
 ## MCP (`[lib.mcp]`; ADR 0002 rows 11–13)
 
 `register_tools(&mut dispatcher)`, `create_dispatcher()` and `tool_names()` become `ry_register_tools(d)`,
-`ry_create_dispatcher()` and `ry_tool_names(out, cap)`, on bote 3.8.15. Each tool's payload and inputSchema are
-Rust's, byte for byte. bote 3.8.15 frames them as MCP 2025-11-25 asks:
+`ry_create_dispatcher()` and `ry_tool_names(out, cap)`, on bote (3.9.0 since rasayan 2.1.0). Each tool's payload and
+inputSchema are Rust's, byte for byte. bote frames them as MCP 2025-11-25 asks:
 
 - results arrive as a text block;
 - tools are listed in registration order, with their read-only annotations;

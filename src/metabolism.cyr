@@ -4,7 +4,7 @@
 # Concentrations in mM, oxygen normalized (1.0 = normoxia), time in seconds. Every operation is in Rust's order:
 # tests/golden/metabolism.tsv compares each method with the oracle's at ≤ 2 ulp where only + − × ÷ and √ run (class B,
 # expected 0), at 0 ulp against the corrected oracle where regenerate_atp's lactate clearance calls `exp_m1` (class C,
-# ADR 0003: `_ry_cr_expm1`), and bit for bit over the trajectory scripts (class T).
+# ADR 0003: `ganita_f64_expm1_cr`), and bit for bit over the trajectory scripts (class T).
 #
 # The Cyrius forms (ADR 0002 rows 7, 10):
 # - MetabolicState is a struct (RyMetabolicState); its methods take a pointer, and the two mutators update it in place:
@@ -61,15 +61,13 @@ fn ry_metabolic_state_validate(p: *RyMetabolicState): Result {
     while (k < 6) {
         if (k != 2) {                            # nad_ratio is checked last, by its own rule
             var value: f64 = load64(w + 8 * k);
-            var t, v = _ry_guard_non_negative(name, value);
-            if (is_err_result(t) == 1) { return Err(v); }
+            _ry_guard_non_negative(name, value)?;
         }
         name = name + strlen(name) + 1;
         k = k + 1;
     }
     var nad: f64 = p.nad_ratio;
-    var tf, vf = _ry_guard_finite("nad_ratio", nad);
-    if (is_err_result(tf) == 1) { return Err(vf); }
+    _ry_guard_finite("nad_ratio", nad)?;
     if (nad < 0.0) {
         return Err(_ry_fail_f(RY_ERR_INVALID_PARAMETER, "nad_ratio", nad, "must be non-negative", 0, 0.0));
     }
@@ -88,7 +86,7 @@ fn _ry_metabolism_scaled_adenylates(p: *RyMetabolicState, out): i64 {
     var adp_in: f64 = p.adp;
     var atp: f64 = _ry_guard_conc(atp_in);
     var pool: f64 = _ry_guard_conc(adp_in);
-    var scale: f64 = _ry_max(atp, pool);
+    var scale: f64 = f64_max(atp, pool);
     if (scale <= 0.0) { return 0; }
     var t: f64 = atp / scale;
     var l: f64 = pool / scale;
@@ -186,7 +184,7 @@ fn ry_metabolic_state_metabolic_rate(p: *RyMetabolicState): f64 {
     var eps: f64 = 0x3CB0000000000000;
     var demand: f64 = adp / (atp + adp + eps);
     var x: f64 = 1.0 + demand * 5.0;
-    var r: f64 = _ry_min(x, 10.0);
+    var r: f64 = f64_min(x, 10.0);
     return r;
 }
 
@@ -202,7 +200,7 @@ fn ry_metabolic_state_consume_atp(p: *RyMetabolicState, amount: f64): f64 {
     }
     var want: f64 = _ry_guard_conc(amount);
     var have: f64 = _ry_guard_conc(atp);
-    var consumed: f64 = _ry_min(want, have);
+    var consumed: f64 = f64_min(want, have);
     var adp: f64 = p.adp;
     var a2: f64 = atp - consumed;
     var d2: f64 = adp + consumed;
@@ -234,13 +232,13 @@ fn ry_metabolic_state_regenerate_atp(p: *RyMetabolicState, dt: f64) {
     var eff: f64 = atp_per_glc / 30.0;
     var rate: f64 = mr * 0.5 * eff * dt;
     var cap: f64 = glucose * atp_per_glc;
-    var r1: f64 = _ry_min(rate, adp);
-    var regen: f64 = _ry_min(r1, cap);
+    var r1: f64 = f64_min(rate, adp);
+    var regen: f64 = f64_min(r1, cap);
     var used: f64 = regen / atp_per_glc;
     var a2: f64 = atp + regen;
     var d2: f64 = adp - regen;
     var g1: f64 = glucose - used;
-    var g2: f64 = _ry_max(g1, 0.0);
+    var g2: f64 = f64_max(g1, 0.0);
     p.atp = a2;
     p.adp = d2;
     p.glucose = g2;

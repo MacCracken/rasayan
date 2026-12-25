@@ -7,7 +7,7 @@
 #
 # Every operation is in Rust's order: tests/golden/enzyme.tsv compares each function with the oracle's at ≤ 2 ulp
 # where only + − × ÷ run (class B, expected 0) and at 0 ulp against the corrected oracle where Hill and Q10 call `powf`
-# and Arrhenius `exp` (class C, ADR 0003: `_ry_cr_pow`, `_ry_cr_exp`).
+# and Arrhenius `exp` (class C, ADR 0003: `ganita_f64_pow_cr`, `ganita_f64_exp_cr`).
 #
 # The Cyrius forms (ADR 0002 rows 2, 3, 10):
 # - KineticFit, EnzymeParams and KnownEnzyme are structs (RyKineticFit, RyEnzymeParams, RyKnownEnzyme), methods take
@@ -45,9 +45,9 @@ fn _ry_enzyme_hill_fraction(substrate: f64, k: f64, n: f64): f64 {
     var s: f64 = _ry_guard_conc(substrate);
     if (s <= 0.0 || _ry_is_nan(n) == 1) { return 0.0; }
     if (k == 0.0) { return 1.0; }
-    if (k > 0.0 && k < _RY_INF) {
+    if (k > 0.0 && k < F64_INFINITY) {
         var q: f64 = k / s;
-        var p: f64 = _ry_cr_pow(q, n);
+        var p: f64 = ganita_f64_pow_cr(q, n);
         var r: f64 = 1.0 / (1.0 + p);
         return r;
     }
@@ -214,7 +214,7 @@ fn ry_sequential_bisubstrate(a0: f64, b0: f64, vmax: f64, km_a: f64, km_b: f64, 
 fn ry_q10_rate(rate_ref: f64, q10: f64, temp: f64, temp_ref: f64): f64 {
     if (_ry_is_finite(q10) == 1 && q10 > 0.0) {
         var e: f64 = (temp - temp_ref) / 10.0;
-        var p: f64 = _ry_cr_pow(q10, e);
+        var p: f64 = ganita_f64_pow_cr(q10, e);
         var r: f64 = rate_ref * p;
         return r;
     }
@@ -230,7 +230,7 @@ fn ry_arrhenius(pre_exponential: f64, activation_energy: f64, temp_kelvin: f64):
     var nea: f64 = -activation_energy;
     var rt: f64 = RY_R_GAS * temp_kelvin;
     var x: f64 = nea / rt;
-    var e: f64 = _ry_cr_exp(x);
+    var e: f64 = ganita_f64_exp_cr(x);
     var r: f64 = pre_exponential * e;
     return r;
 }
@@ -246,7 +246,7 @@ fn ry_arrhenius_relative(rate_at_t1: f64, activation_energy: f64, t1: f64, t2: f
     var i2: f64 = 1.0 / t2;
     var d: f64 = i1 - i2;
     var x: f64 = ear * d;
-    var e: f64 = _ry_cr_exp(x);
+    var e: f64 = ganita_f64_exp_cr(x);
     var r: f64 = rate_at_t1 * e;
     return r;
 }
@@ -338,7 +338,7 @@ fn _ry_enzyme_linear_regression(data, n, kind, out): i64 {
     if (syy > 0.0) {
         var q: f64 = sxy / syy;
         var raw: f64 = slope * q;
-        r2 = _ry_clamp(raw, 0.0, 1.0);
+        r2 = f64_clamp(raw, 0.0, 1.0);
     }
     store64(out, load64(&slope));
     store64(out + 8, load64(&intercept));
@@ -411,14 +411,10 @@ fn ry_enzyme_params_validate(p: *RyEnzymeParams): Result {
     var km: f64 = p.km;
     var kcat: f64 = p.kcat;
     var hill_n: f64 = p.hill_n;
-    var t1, v1 = _ry_guard_non_negative("vmax", vmax);
-    if (is_err_result(t1) == 1) { return Err(v1); }
-    var t2, v2 = _ry_guard_positive("km", km);
-    if (is_err_result(t2) == 1) { return Err(v2); }
-    var t3, v3 = _ry_guard_non_negative("kcat", kcat);
-    if (is_err_result(t3) == 1) { return Err(v3); }
-    var t4, v4 = _ry_guard_positive("hill_n", hill_n);
-    if (is_err_result(t4) == 1) { return Err(v4); }
+    _ry_guard_non_negative("vmax", vmax)?;
+    _ry_guard_positive("km", km)?;
+    _ry_guard_non_negative("kcat", kcat)?;
+    _ry_guard_positive("hill_n", hill_n)?;
     return Ok(0);
 }
 

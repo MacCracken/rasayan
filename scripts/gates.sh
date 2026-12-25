@@ -54,16 +54,7 @@ skip() { echo "=== SKIP: $*"; }
 PAT='DIFFERS|regenerate|^ok|error|Traceback' run python3 -I -B scripts/oracle/gen.py --check .
 PAT='FAILURES|independently checked|error' run python3 -I -B scripts/oracle/validate.py .
 PAT='^ok|self-checks|STALE|DIFFER|Error|assert' run python3 -I -B scripts/oracle/mpfr_ref.py --check .
-if [ -f ../ushma/src/mathx_data.cyr ]; then
-    PAT='STALE|DIFFERS|current|ushma' run python3 -I -B scripts/oracle/mathx_tables.py --check-ushma
-else
-    PAT='STALE|DIFFERS|current' run python3 -I -B scripts/oracle/mathx_tables.py --check
-fi
-if [ -f ../impetus/src/fmtf.cyr ] && [ -f ../ushma/src/fmtf.cyr ]; then
-    PAT='stale|current|DIFFERS|identical|SKIP|pinned' run python3 -I -B scripts/vendor_fmtf.py --check-ushma
-else
-    PAT='stale|current|SKIP|pinned' run python3 -I -B scripts/vendor_fmtf.py --check
-fi
+PAT='STALE|current' run python3 -I -B scripts/oracle/rounding_cases.py --check
 PAT='FAIL|checked|identical|differ' run python3 -I -B scripts/oracle/probe_tables.py . --all-targets
 PAT='MISMATCH|DIFFER|cr_verify:|special values|arguments' TAILN=8 run python3 -I -B scripts/oracle/cr_verify.py --quick --targets elf,aarch64,pe
 

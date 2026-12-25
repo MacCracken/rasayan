@@ -7,9 +7,7 @@
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 include "src/integrate.cyr"
@@ -43,7 +41,7 @@ fn run(s: *RyMapkState, c: *RyMapkConfig, gf: f64, dt: f64, seconds: f64) {
     var f: RyMapkFlux;
     var q: f64 = seconds / dt;
     var r: f64 = f64_round(q);
-    var steps = _ry_f64_to_u32(r);
+    var steps = f64_to_u32_sat(r);
     var k = 0;
     while (k < steps) {
         ry_mapk_state_tick(s, c, gf, dt, &f);
@@ -121,8 +119,8 @@ fn erk_hill_coefficient(c: *RyMapkConfig): f64 {
     var hi: f64 = erk_steady_state(c, 1.0);
     var e90: f64 = ec(c, lo, hi, 0.9);
     var e10: f64 = ec(c, lo, hi, 0.1);
-    var num: f64 = _ry_cr_ln(81.0);
-    var den: f64 = _ry_cr_ln(e90 / e10);
+    var num: f64 = ganita_f64_ln_cr(81.0);
+    var den: f64 = ganita_f64_ln_cr(e90 / e10);
     var r: f64 = num / den;
     return r;
 }
@@ -155,8 +153,8 @@ fn validation() {
     ry_mapk_state_default(&s);
     ry_mapk_config_default(&c);
     assert(ms_ok(&s) == 1 && mc_ok(&c) == 1, "the defaults validate");
-    var inf: f64 = _RY_INF;
-    var nan: f64 = _ry_nan();
+    var inf: f64 = F64_INFINITY;
+    var nan: f64 = F64_NAN;
     var refused = 0;
     var k = 0;
     while (k < 4) {
@@ -286,7 +284,7 @@ fn integration() {
     while (j < 4) {
         var a: f64 = load64(wn + 8 * j);
         var b: f64 = load64(wo + 8 * j);
-        var scale: f64 = _ry_max(f64_abs(b), 0.000001);
+        var scale: f64 = f64_max(f64_abs(b), 0.000001);
         if (f64_abs(a - b) > 0.01 * scale) { close = 0; }
         j = j + 1;
     }
@@ -405,8 +403,8 @@ fn hardening() {
     ry_mapk_config_default(&c);
     ry_mapk_state_default(&d);
     ry_mapk_flux_default(&zero);
-    var inf: f64 = _RY_INF;
-    var nan: f64 = _ry_nan();
+    var inf: f64 = F64_INFINITY;
+    var nan: f64 = F64_NAN;
     var k = 0;
     while (k < 4) {
         var dt: f64 = 0.0;

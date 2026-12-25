@@ -17,6 +17,9 @@
 set -u
 here=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=$here/build/p10
+# The consumers declare rasayan's own pins.
+PIN=$(sed -n 's/^cyrius = "\(.*\)"$/\1/p' "$here/cyrius.cyml")
+BOTE=$(sed -n '/^\[deps\.bote\]/,/^modules/s/^tag = "\(.*\)"$/\1/p' "$here/cyrius.cyml")
 rm -rf "$OUT"
 mkdir -p "$OUT"
 cd "$here" || exit 2
@@ -107,7 +110,7 @@ consumer() {
 name = "$name"
 version = "0.0.1"
 language = "cyrius"
-cyrius = "6.7.18"
+cyrius = "$PIN"
 
 [build]
 entry = "src/main.cyr"
@@ -172,7 +175,7 @@ if ls "$OUT/c_core/lib" | grep -q -E '^(bote|sandhi|libro|majra)'; then FAILED+=
 consumer c_mcp rasayan-mcp.cyr '
 [deps.bote]
 git = "https://github.com/MacCracken/bote.git"
-tag = "3.8.15"
+tag = "'"$BOTE"'"
 modules = ["dist/bote-core.cyr"]' "-D P10_MCP"
 python3 -I -B scripts/probes/p7_hoosh_stub.py 18743 "$OUT/stub.log" 3 &
 stub=$!

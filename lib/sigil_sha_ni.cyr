@@ -50,7 +50,6 @@
 # is fixed at the source; the self-test stays as defense-in-depth
 # against any future wrong-output asm regression.
 var _sha_ni_cache = 2;
-var _sha_ni_probe_out = 0;      # 8-byte scratch for the probe's *out param
 var _sha_ni_probe_lock = 0;     # CAS guard: serializes the one-time self-test (3.9.6)
 
 # Self-test scratch — module-level so the 144-byte ctx and the
@@ -58,8 +57,9 @@ var _sha_ni_probe_lock = 0;     # CAS guard: serializes the one-time self-test (
 # is touched by `_sha_ni_compress_one` via `movdqu` loads/stores
 # only (no alignment requirement on ctx itself), but keeping the
 # buffer at module scope avoids per-call zeroization cost in the
-# happy path.
-var _sha_ni_st_ctx[144];
+# happy path. Declared in bytes (3.14.0): a bare top-level `var g[N]` is N i64 slots,
+# 1,152 B reserved for the 144 used (architecture note 003).
+var _sha_ni_st_ctx: u8[144];
 
 # Runtime SHA-NI capability gate. Returns 1 if the CPU advertises the
 # SHA extensions (CPUID leaf 7 EBX bit 29) AND the hardware compress
@@ -75,12 +75,19 @@ fn sha_ni_available(): i64 {
         while (_sha_ni_cache == 2) { }
         return _sha_ni_cache;
     }
-    if (_sha_ni_probe_out == 0) { _sha_ni_probe_out = alloc(8); }
-    store64(_sha_ni_probe_out, 0);
-    _sha_ni_cpuid_probe(_sha_ni_probe_out);
-    var ebx = load64(_sha_ni_probe_out);
-    # EBX bit 29 = SHA (Intel SDM Vol 2A §3.2 CPUID leaf 7 sub-leaf 0).
-    if ((ebx & (1 << 29)) == 0) {
+    # The CPUID word lands in a stack slot (3.14.1: it was a lazily alloc()'d module global,
+    # stored through unchecked, so a refused alloc faulted at address 0).
+    var probe[8];
+    store64(&probe, 0);
+    # Leaf 7 only where the CPU answers it: below CPUID.0:EAX = 7 a leaf-7 read returns the highest
+    # basic leaf's EBX, whose bit 29 could send a CPU without SHA-NI into the self-test (SIGILL).
+    # cyrius issues/2026-12-11-sigil-sha-ni-leaf7-no-max-leaf-check.md.
+    var maxleaf[8];
+    store64(&maxleaf, 0);
+    _sha_ni_cpuid_max_basic(&maxleaf);
+    if (load64(&maxleaf) >= 7) { _sha_ni_cpuid_probe(&probe); }
+    var ebx = load64(&probe);
+    if (_sha_ni_cpuid_says_sha(load64(&maxleaf), ebx) == 0) {
         _sha_ni_cache = 0;
         # Release the one-shot latch AFTER publishing the cache, so a
         # later re-probe (cache reset to the `2` sentinel — tests/benches
@@ -109,6 +116,30 @@ fn sha_ni_available(): i64 {
     return _sha_ni_cache;
 }
 
+# The SHA-NI answer from the two CPUID words: EBX bit 29 of leaf 7 sub-leaf 0 (Intel SDM Vol 2A §3.2),
+# trusted only when the CPU answers leaf 7 (`maxleaf`, CPUID.0:EAX, at least 7) — a leaf above the
+# highest returns the highest basic leaf's data (3.14.6). Pure, for the rows.
+fn _sha_ni_cpuid_says_sha(maxleaf, ebx): i64 {
+    if (maxleaf < 7) { return 0; }
+    return (ebx >> 29) & 1;
+}
+
+# _sha_ni_cpuid_max_basic — write CPUID.0:EAX, the highest basic leaf, to *out.
+fn _sha_ni_cpuid_max_basic(out): i64 {
+    #ifdef CYRIUS_ARCH_X86
+    asm {
+        param_load(rdi, 0);            # out
+        0x53;                          # push rbx (callee-saved; CPUID clobbers it)
+        0x31; 0xC0;                    # xor eax, eax (leaf 0)
+        0x31; 0xC9;                    # xor ecx, ecx
+        0x0F; 0xA2;                    # cpuid
+        0x48; 0x89; 0x07;              # mov [rdi], rax  ; *out = max basic leaf (eax, zero-extended)
+        0x5B;                          # pop rbx
+    }
+    #endif
+    return 0;
+}
+
 # _sha_ni_cpuid_probe — write CPUID leaf 7 sub-leaf 0 EBX to *out.
 # Caller-supplied pointer keeps the CPUID-clobbered registers'
 # lifetime confined to the asm block; reload via load64 after.
@@ -131,11 +162,13 @@ fn _sha_ni_cpuid_probe(out): i64 {
 }
 
 # ================================================================
-# Read-only shared globals (lazy init on first transform).
+# Read-only shared global (lazy init on first transform).
 #
 #   _sha_ni_K          — 256 bytes: 64 packed dwords of the K constants
-#   _sha_ni_bswap_src  — 16 bytes:  PSHUFFLE_BYTE_FLIP_MASK template
-#                                   (memcpy'd into per-call buf+64)
+#
+# The PSHUFFLE_BYTE_FLIP_MASK is not a global (3.14.1): `_sha_ni_blocks` writes it into the
+# per-call area as two 64-bit immediates, once per run of blocks. Through 3.14.0 a 16-byte
+# template was memcpy'd byte by byte into the area before every block.
 #
 # 3.3: the pre-3.3 design used a single module-global 80-byte
 # `_sha_ni_buf` that held the packed-state in/out + ABEF/CDGH
@@ -145,17 +178,24 @@ fn _sha_ni_cpuid_probe(out): i64 {
 #
 # Splitting the bswap mask (read-only) out of the working area
 # lets the working area become a per-call stack buffer.
-# `_sha_ni_compress_one` keeps its 3-parameter signature (the
-# safe cc5/cc6 prologue-spill shape).
+# `_sha_ni_compress_one` reads its parameters with `param_load`
+# (3.7.8), which resolves each slot at emit time, so the fourth
+# parameter 3.14.1 added (the block pointer) carries no prologue-
+# layout risk.
 #
-# alloc() is 8-byte aligned but PSHUFB / PADDD with an m128
-# operand both require the memory address to be 16-aligned or
-# they raise #GP. Each buffer is over-allocated by 16 bytes and
-# aligned via `_sha_ni_align16`.
+# PADDD with an m128 operand requires the memory address to be
+# 16-aligned or it raises #GP. The table has 16 bytes to spare and
+# is aligned via `_sha_ni_align16`.
+#
+# 3.14.5: the table is static. It was on the bump heap, where
+# alloc_reset() zeroed it and gave the memory away while the flag
+# below still said "published": every SHA-256 and HMAC on this path
+# then came out wrong, with no error (bayan's 2026-12-10 issue).
 # ================================================================
 
-var _sha_ni_K = 0;
-var _sha_ni_bswap_src = 0;
+var _sha_ni_Kt: u8[272];  # 256 + 16 to align
+var _sha_ni_K = 0;        # 16-aligned, inside _sha_ni_Kt, once published
+var _sha_ni_inited = 0;   # 0 / 1 building / 2 published (_sigil_once_*)
 
 # _sha_ni_pack_k_word — write K[i] as 4 little-endian bytes at dst+0..3.
 fn _sha_ni_pack_k_word(dst, k): i64 {
@@ -166,103 +206,96 @@ fn _sha_ni_pack_k_word(dst, k): i64 {
     return 0;
 }
 
-# _sha_ni_align16 — round addr up to a 16-byte boundary. The bump
-# allocator is 8-byte aligned, but PSHUFB / PADDD with an m128
-# operand both require the memory address to be 16-aligned or
-# they raise #GP. Caller over-allocates by 16 bytes and aligns
-# the returned base.
+# _sha_ni_align16 — round addr up to a 16-byte boundary (PADDD with
+# an m128 operand raises #GP on anything less). The table's storage
+# has 16 bytes to spare. cyrius aligns a `u8[N]` global to 16 today;
+# this does not depend on it.
 fn _sha_ni_align16(addr): i64 {
     var off = addr & 15;
     if (off == 0) { return addr; }
     return addr + (16 - off);
 }
 
+# Builds the packed SHA-NI K table once per process. Thread-safe (3.14.1): claimed and
+# published through `_sigil_once_*`, and `_sha_ni_K` is set only after the table is filled.
+# Through 3.14.0 this was a check-then-set on `_sha_ni_K != 0` that stored the pointer BEFORE
+# the 64 constants, so a direct `sha256_transform_ni` caller racing the first use could compress
+# with a half-written table. Returns 0; it cannot fail (static storage, 3.14.5).
 fn _sha_ni_init(): i64 {
-    if (_sha_ni_K != 0) { return 0; }
+    if (atomic_load(&_sha_ni_inited) == 2) { return _sigil_once_acquired(); }
+    if (_sigil_once_claim(&_sha_ni_inited) == 0) { return 0; }
 
-    _sha_ni_bswap_src = _sha_ni_align16(alloc(16 + 16));
-    _sha_ni_K         = _sha_ni_align16(alloc(256 + 16));
-
-    # PSHUFFLE_BYTE_FLIP_MASK — reverses bytes within each 32-bit
-    # dword. Matches the kernel constant
-    # 0x0c0d0e0f08090a0b0405060700010203. Read-only after init;
-    # memcpy'd into per-call bufs at the top of each transform.
-    store8(_sha_ni_bswap_src + 0,  0x03); store8(_sha_ni_bswap_src + 1,  0x02);
-    store8(_sha_ni_bswap_src + 2,  0x01); store8(_sha_ni_bswap_src + 3,  0x00);
-    store8(_sha_ni_bswap_src + 4,  0x07); store8(_sha_ni_bswap_src + 5,  0x06);
-    store8(_sha_ni_bswap_src + 6,  0x05); store8(_sha_ni_bswap_src + 7,  0x04);
-    store8(_sha_ni_bswap_src + 8,  0x0B); store8(_sha_ni_bswap_src + 9,  0x0A);
-    store8(_sha_ni_bswap_src + 10, 0x09); store8(_sha_ni_bswap_src + 11, 0x08);
-    store8(_sha_ni_bswap_src + 12, 0x0F); store8(_sha_ni_bswap_src + 13, 0x0E);
-    store8(_sha_ni_bswap_src + 14, 0x0D); store8(_sha_ni_bswap_src + 15, 0x0C);
+    var k = _sha_ni_align16(&_sha_ni_Kt);
 
     # K constants from FIPS 180-4 §4.2.2 — packed 64×4-byte LE dwords.
     # Embedded directly rather than read from sha256.cyr's _sha256_K
     # so this module has no init-order dependency on sha256.cyr.
-    _sha_ni_pack_k_word(_sha_ni_K + 0,   0x428a2f98);
-    _sha_ni_pack_k_word(_sha_ni_K + 4,   0x71374491);
-    _sha_ni_pack_k_word(_sha_ni_K + 8,   0xb5c0fbcf);
-    _sha_ni_pack_k_word(_sha_ni_K + 12,  0xe9b5dba5);
-    _sha_ni_pack_k_word(_sha_ni_K + 16,  0x3956c25b);
-    _sha_ni_pack_k_word(_sha_ni_K + 20,  0x59f111f1);
-    _sha_ni_pack_k_word(_sha_ni_K + 24,  0x923f82a4);
-    _sha_ni_pack_k_word(_sha_ni_K + 28,  0xab1c5ed5);
-    _sha_ni_pack_k_word(_sha_ni_K + 32,  0xd807aa98);
-    _sha_ni_pack_k_word(_sha_ni_K + 36,  0x12835b01);
-    _sha_ni_pack_k_word(_sha_ni_K + 40,  0x243185be);
-    _sha_ni_pack_k_word(_sha_ni_K + 44,  0x550c7dc3);
-    _sha_ni_pack_k_word(_sha_ni_K + 48,  0x72be5d74);
-    _sha_ni_pack_k_word(_sha_ni_K + 52,  0x80deb1fe);
-    _sha_ni_pack_k_word(_sha_ni_K + 56,  0x9bdc06a7);
-    _sha_ni_pack_k_word(_sha_ni_K + 60,  0xc19bf174);
-    _sha_ni_pack_k_word(_sha_ni_K + 64,  0xe49b69c1);
-    _sha_ni_pack_k_word(_sha_ni_K + 68,  0xefbe4786);
-    _sha_ni_pack_k_word(_sha_ni_K + 72,  0x0fc19dc6);
-    _sha_ni_pack_k_word(_sha_ni_K + 76,  0x240ca1cc);
-    _sha_ni_pack_k_word(_sha_ni_K + 80,  0x2de92c6f);
-    _sha_ni_pack_k_word(_sha_ni_K + 84,  0x4a7484aa);
-    _sha_ni_pack_k_word(_sha_ni_K + 88,  0x5cb0a9dc);
-    _sha_ni_pack_k_word(_sha_ni_K + 92,  0x76f988da);
-    _sha_ni_pack_k_word(_sha_ni_K + 96,  0x983e5152);
-    _sha_ni_pack_k_word(_sha_ni_K + 100, 0xa831c66d);
-    _sha_ni_pack_k_word(_sha_ni_K + 104, 0xb00327c8);
-    _sha_ni_pack_k_word(_sha_ni_K + 108, 0xbf597fc7);
-    _sha_ni_pack_k_word(_sha_ni_K + 112, 0xc6e00bf3);
-    _sha_ni_pack_k_word(_sha_ni_K + 116, 0xd5a79147);
-    _sha_ni_pack_k_word(_sha_ni_K + 120, 0x06ca6351);
-    _sha_ni_pack_k_word(_sha_ni_K + 124, 0x14292967);
-    _sha_ni_pack_k_word(_sha_ni_K + 128, 0x27b70a85);
-    _sha_ni_pack_k_word(_sha_ni_K + 132, 0x2e1b2138);
-    _sha_ni_pack_k_word(_sha_ni_K + 136, 0x4d2c6dfc);
-    _sha_ni_pack_k_word(_sha_ni_K + 140, 0x53380d13);
-    _sha_ni_pack_k_word(_sha_ni_K + 144, 0x650a7354);
-    _sha_ni_pack_k_word(_sha_ni_K + 148, 0x766a0abb);
-    _sha_ni_pack_k_word(_sha_ni_K + 152, 0x81c2c92e);
-    _sha_ni_pack_k_word(_sha_ni_K + 156, 0x92722c85);
-    _sha_ni_pack_k_word(_sha_ni_K + 160, 0xa2bfe8a1);
-    _sha_ni_pack_k_word(_sha_ni_K + 164, 0xa81a664b);
-    _sha_ni_pack_k_word(_sha_ni_K + 168, 0xc24b8b70);
-    _sha_ni_pack_k_word(_sha_ni_K + 172, 0xc76c51a3);
-    _sha_ni_pack_k_word(_sha_ni_K + 176, 0xd192e819);
-    _sha_ni_pack_k_word(_sha_ni_K + 180, 0xd6990624);
-    _sha_ni_pack_k_word(_sha_ni_K + 184, 0xf40e3585);
-    _sha_ni_pack_k_word(_sha_ni_K + 188, 0x106aa070);
-    _sha_ni_pack_k_word(_sha_ni_K + 192, 0x19a4c116);
-    _sha_ni_pack_k_word(_sha_ni_K + 196, 0x1e376c08);
-    _sha_ni_pack_k_word(_sha_ni_K + 200, 0x2748774c);
-    _sha_ni_pack_k_word(_sha_ni_K + 204, 0x34b0bcb5);
-    _sha_ni_pack_k_word(_sha_ni_K + 208, 0x391c0cb3);
-    _sha_ni_pack_k_word(_sha_ni_K + 212, 0x4ed8aa4a);
-    _sha_ni_pack_k_word(_sha_ni_K + 216, 0x5b9cca4f);
-    _sha_ni_pack_k_word(_sha_ni_K + 220, 0x682e6ff3);
-    _sha_ni_pack_k_word(_sha_ni_K + 224, 0x748f82ee);
-    _sha_ni_pack_k_word(_sha_ni_K + 228, 0x78a5636f);
-    _sha_ni_pack_k_word(_sha_ni_K + 232, 0x84c87814);
-    _sha_ni_pack_k_word(_sha_ni_K + 236, 0x8cc70208);
-    _sha_ni_pack_k_word(_sha_ni_K + 240, 0x90befffa);
-    _sha_ni_pack_k_word(_sha_ni_K + 244, 0xa4506ceb);
-    _sha_ni_pack_k_word(_sha_ni_K + 248, 0xbef9a3f7);
-    _sha_ni_pack_k_word(_sha_ni_K + 252, 0xc67178f2);
+    _sha_ni_pack_k_word(k + 0,   0x428a2f98);
+    _sha_ni_pack_k_word(k + 4,   0x71374491);
+    _sha_ni_pack_k_word(k + 8,   0xb5c0fbcf);
+    _sha_ni_pack_k_word(k + 12,  0xe9b5dba5);
+    _sha_ni_pack_k_word(k + 16,  0x3956c25b);
+    _sha_ni_pack_k_word(k + 20,  0x59f111f1);
+    _sha_ni_pack_k_word(k + 24,  0x923f82a4);
+    _sha_ni_pack_k_word(k + 28,  0xab1c5ed5);
+    _sha_ni_pack_k_word(k + 32,  0xd807aa98);
+    _sha_ni_pack_k_word(k + 36,  0x12835b01);
+    _sha_ni_pack_k_word(k + 40,  0x243185be);
+    _sha_ni_pack_k_word(k + 44,  0x550c7dc3);
+    _sha_ni_pack_k_word(k + 48,  0x72be5d74);
+    _sha_ni_pack_k_word(k + 52,  0x80deb1fe);
+    _sha_ni_pack_k_word(k + 56,  0x9bdc06a7);
+    _sha_ni_pack_k_word(k + 60,  0xc19bf174);
+    _sha_ni_pack_k_word(k + 64,  0xe49b69c1);
+    _sha_ni_pack_k_word(k + 68,  0xefbe4786);
+    _sha_ni_pack_k_word(k + 72,  0x0fc19dc6);
+    _sha_ni_pack_k_word(k + 76,  0x240ca1cc);
+    _sha_ni_pack_k_word(k + 80,  0x2de92c6f);
+    _sha_ni_pack_k_word(k + 84,  0x4a7484aa);
+    _sha_ni_pack_k_word(k + 88,  0x5cb0a9dc);
+    _sha_ni_pack_k_word(k + 92,  0x76f988da);
+    _sha_ni_pack_k_word(k + 96,  0x983e5152);
+    _sha_ni_pack_k_word(k + 100, 0xa831c66d);
+    _sha_ni_pack_k_word(k + 104, 0xb00327c8);
+    _sha_ni_pack_k_word(k + 108, 0xbf597fc7);
+    _sha_ni_pack_k_word(k + 112, 0xc6e00bf3);
+    _sha_ni_pack_k_word(k + 116, 0xd5a79147);
+    _sha_ni_pack_k_word(k + 120, 0x06ca6351);
+    _sha_ni_pack_k_word(k + 124, 0x14292967);
+    _sha_ni_pack_k_word(k + 128, 0x27b70a85);
+    _sha_ni_pack_k_word(k + 132, 0x2e1b2138);
+    _sha_ni_pack_k_word(k + 136, 0x4d2c6dfc);
+    _sha_ni_pack_k_word(k + 140, 0x53380d13);
+    _sha_ni_pack_k_word(k + 144, 0x650a7354);
+    _sha_ni_pack_k_word(k + 148, 0x766a0abb);
+    _sha_ni_pack_k_word(k + 152, 0x81c2c92e);
+    _sha_ni_pack_k_word(k + 156, 0x92722c85);
+    _sha_ni_pack_k_word(k + 160, 0xa2bfe8a1);
+    _sha_ni_pack_k_word(k + 164, 0xa81a664b);
+    _sha_ni_pack_k_word(k + 168, 0xc24b8b70);
+    _sha_ni_pack_k_word(k + 172, 0xc76c51a3);
+    _sha_ni_pack_k_word(k + 176, 0xd192e819);
+    _sha_ni_pack_k_word(k + 180, 0xd6990624);
+    _sha_ni_pack_k_word(k + 184, 0xf40e3585);
+    _sha_ni_pack_k_word(k + 188, 0x106aa070);
+    _sha_ni_pack_k_word(k + 192, 0x19a4c116);
+    _sha_ni_pack_k_word(k + 196, 0x1e376c08);
+    _sha_ni_pack_k_word(k + 200, 0x2748774c);
+    _sha_ni_pack_k_word(k + 204, 0x34b0bcb5);
+    _sha_ni_pack_k_word(k + 208, 0x391c0cb3);
+    _sha_ni_pack_k_word(k + 212, 0x4ed8aa4a);
+    _sha_ni_pack_k_word(k + 216, 0x5b9cca4f);
+    _sha_ni_pack_k_word(k + 220, 0x682e6ff3);
+    _sha_ni_pack_k_word(k + 224, 0x748f82ee);
+    _sha_ni_pack_k_word(k + 228, 0x78a5636f);
+    _sha_ni_pack_k_word(k + 232, 0x84c87814);
+    _sha_ni_pack_k_word(k + 236, 0x8cc70208);
+    _sha_ni_pack_k_word(k + 240, 0x90befffa);
+    _sha_ni_pack_k_word(k + 244, 0xa4506ceb);
+    _sha_ni_pack_k_word(k + 248, 0xbef9a3f7);
+    _sha_ni_pack_k_word(k + 252, 0xc67178f2);
+    _sha_ni_K = k;
+    _sigil_once_publish(&_sha_ni_inited);
     return 0;
 }
 
@@ -271,14 +304,22 @@ fn _sha_ni_init(): i64 {
 #
 # Parameters (loaded via the prologue-drift-proof `param_load`
 # pseudo, cyrius 6.0.67+ — slots resolved at emit time):
-#   idx 0  ctx     — 144-byte SHA-256 context (h0..h7 at +0,
-#                     block buffer at +64)            -> rdi
-#   idx 1  buf     — 80-byte per-call working area. Layout:
+#   idx 0  ctx     — the hash state h0..h7 (8-byte slots at +0..+63
+#                     of a SHA-256 context)            -> rdi
+#   idx 1  buf     — 80-byte per-call working area, 16-aligned. Layout:
 #                        +0..31  packed state in/out
 #                        +32..47 ABEF_save
 #                        +48..63 CDGH_save
 #                        +64..79 PSHUFFLE_BYTE_FLIP_MASK  -> rsi
 #   idx 2  kbuf    — 256-byte packed K table            -> rcx
+#   idx 3  blk     — the 64-byte message block, any alignment (the
+#                     context's buffer at ctx+64, or a whole block of
+#                     the caller's input, compressed in place)  -> rax
+#
+# 3.14.1: the block pointer became a parameter. Through 3.14.0 the four
+# message loads read [rdi+64..112], so sha256_update copied every input
+# block into the context first — byte by byte, with the stdlib memcpy,
+# which took about three quarters of the SHA-NI path's time.
 #
 # Pre-3.7.8 these were hand-emitted `mov r__, [rbp-N]` byte
 # literals, which coupled to the cyrius prologue layout and
@@ -288,7 +329,7 @@ fn _sha_ni_init(): i64 {
 # loads track the prologue automatically.
 #
 # Register usage inside the asm block:
-#   rdi = ctx, rsi = buf, rcx = kbuf, rdx = scalar tmp
+#   rdi = ctx, rsi = buf, rcx = kbuf, rax = blk, rdx = scalar tmp
 #   xmm0 = MSG, xmm1 = STATE0 (ABEF), xmm2 = STATE1 (CDGH),
 #   xmm3 = MSGTMP0, xmm4 = MSGTMP1, xmm5 = MSGTMP2, xmm6 = MSGTMP3,
 #   xmm7 = MSGTMP4 (palignr scratch)
@@ -297,7 +338,7 @@ fn _sha_ni_init(): i64 {
 # is safe because the asm block is straight-line with no calls
 # and Cyrius does not expect XMM state across the block.
 # ================================================================
-fn _sha_ni_compress_one(ctx, buf, kbuf): i64 {
+fn _sha_ni_compress_one(ctx, buf, kbuf, blk): i64 {
     #ifdef CYRIUS_ARCH_X86
     asm {
         # -- Param loads (prologue-drift-proof param_load, cyrius 6.0.67+) --
@@ -307,6 +348,7 @@ fn _sha_ni_compress_one(ctx, buf, kbuf): i64 {
         param_load(rdi, 0);        # ctx
         param_load(rsi, 1);        # buf
         param_load(rcx, 2);        # kbuf
+        param_load(rax, 3);        # blk
 
         # ── Pack ctx h0..h7 (8 sparse 64-bit slots, low 32 bits each)
         #    into scratch[0..31] (8 packed little-endian dwords).
@@ -334,7 +376,7 @@ fn _sha_ni_compress_one(ctx, buf, kbuf): i64 {
         0xF3; 0x0F; 0x7F; 0x56; 0x30;          # movdqu [rsi+48], xmm2  (CDGH_save)
 
         # ── Iter 0 — Rounds 0..3 — load MSGTMP0 = W[0..3] ─────────
-        0xF3; 0x0F; 0x6F; 0x47; 0x40;          # movdqu xmm0, [rdi+64]
+        0xF3; 0x0F; 0x6F; 0x40; 0x00;          # movdqu xmm0, [rax+0]
         0x66; 0x0F; 0x38; 0x00; 0x46; 0x40;    # pshufb xmm0, [rsi+64]
         0x66; 0x0F; 0x6F; 0xD8;                # movdqa xmm3, xmm0      MSGTMP0
         0x66; 0x0F; 0xFE; 0x41; 0x00;          # paddd  xmm0, [rcx+0]
@@ -343,7 +385,7 @@ fn _sha_ni_compress_one(ctx, buf, kbuf): i64 {
         0x0F; 0x38; 0xCB; 0xCA;                # sha256rnds2 xmm1, xmm2
 
         # ── Iter 1 — Rounds 4..7 — load MSGTMP1 = W[4..7] ─────────
-        0xF3; 0x0F; 0x6F; 0x47; 0x50;          # movdqu xmm0, [rdi+80]
+        0xF3; 0x0F; 0x6F; 0x40; 0x10;          # movdqu xmm0, [rax+16]
         0x66; 0x0F; 0x38; 0x00; 0x46; 0x40;    # pshufb xmm0, [rsi+64]
         0x66; 0x0F; 0x6F; 0xE0;                # movdqa xmm4, xmm0      MSGTMP1
         0x66; 0x0F; 0xFE; 0x41; 0x10;          # paddd  xmm0, [rcx+16]
@@ -353,7 +395,7 @@ fn _sha_ni_compress_one(ctx, buf, kbuf): i64 {
         0x0F; 0x38; 0xCC; 0xDC;                # sha256msg1 xmm3, xmm4   MSGTMP0+=σ0
 
         # ── Iter 2 — Rounds 8..11 — load MSGTMP2 = W[8..11] ───────
-        0xF3; 0x0F; 0x6F; 0x47; 0x60;          # movdqu xmm0, [rdi+96]
+        0xF3; 0x0F; 0x6F; 0x40; 0x20;          # movdqu xmm0, [rax+32]
         0x66; 0x0F; 0x38; 0x00; 0x46; 0x40;    # pshufb xmm0, [rsi+64]
         0x66; 0x0F; 0x6F; 0xE8;                # movdqa xmm5, xmm0      MSGTMP2
         0x66; 0x0F; 0xFE; 0x41; 0x20;          # paddd  xmm0, [rcx+32]
@@ -364,7 +406,7 @@ fn _sha_ni_compress_one(ctx, buf, kbuf): i64 {
 
         # ── Iter 3 — Rounds 12..15 — load MSGTMP3 = W[12..15];
         #    also compute MSGTMP0 = W[16..19] for iter 4. ──────────
-        0xF3; 0x0F; 0x6F; 0x47; 0x70;          # movdqu xmm0, [rdi+112]
+        0xF3; 0x0F; 0x6F; 0x40; 0x30;          # movdqu xmm0, [rax+48]
         0x66; 0x0F; 0x38; 0x00; 0x46; 0x40;    # pshufb xmm0, [rsi+64]
         0x66; 0x0F; 0x6F; 0xF0;                # movdqa xmm6, xmm0      MSGTMP3
         0x66; 0x0F; 0xFE; 0x41; 0x30;          # paddd  xmm0, [rcx+48]
@@ -566,30 +608,47 @@ fn _sha_ni_compress_one(ctx, buf, kbuf): i64 {
     return 0;
 }
 
+# Compresses the `n` consecutive 64-byte blocks at `blk` into the SHA-256 state at `st`
+# (h0..h7, 8-byte slots) on the SHA-NI path. `blk` may be the context's own buffer or the
+# caller's input at any alignment: each block is compressed in place (3.14.1). Returns 0. The
+# caller has established that SHA-NI is live.
+#
+# The per-call working area is a stack array (3.14.0; carved per crypto lane since 3.6), which
+# carries no alignment guarantee — PSHUFB / PADDD m128 reads of buf+0/+16/+64 need 16 — hence
+# the 16 bytes of slack the base is rounded up into. The byte-shuffle mask is written into it
+# once per run as two words; the asm block scrubs the state words at buf+0..63 after each block.
+fn _sha_ni_blocks(st, blk, n): i64 {
+    _sha_ni_init();
+    var kt = _sha_ni_K;
+    var raw[96];
+    var buf = (&raw + 15) & (0 - 16);
+    # PSHUFFLE_BYTE_FLIP_MASK 0x0c0d0e0f08090a0b0405060700010203 (the kernel constant):
+    # reverses the bytes of each 32-bit dword.
+    store64(buf + 64, 0x0405060700010203);
+    store64(buf + 72, 0x0C0D0E0F08090A0B);
+    var p = blk;
+    var end = blk + n * 64;
+    while (p < end) {
+        _sha_ni_compress_one(st, buf, kt, p);
+        p = p + 64;
+    }
+    return 0;
+}
+
 # sha256_transform_ni — SHA-NI single-block compression (live in 2.9.3).
 #
-# Caller contract:
-#   - ctx points to a 144-byte SHA-256 context (h0..h7 at +0,
-#     buf at +64)
-#   - returns 0 on success (compressed in hardware)
+# Compresses the 64-byte block in `ctx`'s buffer (+64) into its state h0..h7 (+0). Returns 0
+# when the block was compressed in hardware, or -1 — `ctx` untouched — when SHA-NI is not live
+# on this CPU (`sha_ni_available() != 1`).
 #
-# `sha256_transform`'s dispatcher in src/sha256.cyr falls through
-# to the FIPS 180-4 software path on hosts where the CPUID probe
-# returns 0; this entry point is only invoked when SHA-NI is live.
+# 3.14.1: the capability gate is here, in the public entry point. Through 3.14.0 a direct caller
+# (tests, benches) ran SHA256RNDS2 / MSG1 / MSG2 whatever the CPU had — a SIGILL on a CPU without
+# the SHA extensions — and the documented `-1 = fall through` contract had no code behind it.
+# `sha256_transform` (src/sha256.cyr) checks `sha_ni_available()` itself and calls
+# `_sha_ni_blocks` directly.
 fn sha256_transform_ni(ctx): i64 {
-    if (_sha_ni_K == 0) { _sha_ni_init(); }
-    # Per-call working area. 80 bytes needed; over-allocate by 16
-    # so we can align the base to a 16-byte boundary (PSHUFB / PADDD
-    # m128 reads of buf+0/+16/+64 require alignment). Banked per
-    # thread (3.6): each batch worker writes its own 96-byte lane so
-    # concurrent compresses never stomp this shared static scratch
-    # (CLAUDE.md quirk #1). 96 is a multiple of 16, so each lane stays
-    # 16-aligned and `_sha_ni_align16` is a no-op within it.
-    var raw[6144];   # 96 * SIGIL_CRYPTO_BANKS
-    var buf = _sha_ni_align16(&raw + cbank() * 96);
-    memcpy(buf + 64, _sha_ni_bswap_src, 16);
-    _sha_ni_compress_one(ctx, buf, _sha_ni_K);
-    return 0;
+    if (sha_ni_available() != 1) { return 0 - 1; }
+    return _sha_ni_blocks(ctx, ctx + 64, 1);
 }
 
 # _sha_ni_self_test — run SHA-NI against the FIPS 180-4 §B.1 single-
@@ -601,8 +660,8 @@ fn sha256_transform_ni(ctx): i64 {
 # Calls `_sha_ni_compress_one` directly rather than going through
 # `sha256_transform`'s dispatcher (which would call back into
 # `sha_ni_available` → infinite recursion through this very fn).
-# `_sha_ni_init` is idempotent so the K-table + bswap-mask setup
-# costs nothing on the second-and-later probe.
+# `_sha_ni_init` is idempotent so the K-table setup costs nothing
+# on the second-and-later probe.
 #
 # FIPS 180-4 §B.1 SHA-256 example:
 #   Msg:     "abc"                        (3 bytes, single block)
@@ -613,7 +672,7 @@ fn sha256_transform_ni(ctx): i64 {
 # low 32 bits hold the dword), block buf at +64..+127, buf_len at
 # +128, total_len at +136.
 fn _sha_ni_self_test(): i64 {
-    if (_sha_ni_K == 0) { _sha_ni_init(); }
+    _sha_ni_init();
 
     # Zero ctx slots.
     var i = 0;
@@ -641,15 +700,16 @@ fn _sha_ni_self_test(): i64 {
     store8(&_sha_ni_st_ctx + 127, 0x18);
 
     var raw[96];
-    var buf = _sha_ni_align16(&raw);
-    memcpy(buf + 64, _sha_ni_bswap_src, 16);
-    _sha_ni_compress_one(&_sha_ni_st_ctx, buf, _sha_ni_K);
+    var buf = (&raw + 15) & (0 - 16);
+    store64(buf + 64, 0x0405060700010203);
+    store64(buf + 72, 0x0C0D0E0F08090A0B);
+    _sha_ni_compress_one(&_sha_ni_st_ctx, buf, _sha_ni_K, &_sha_ni_st_ctx + 64);
 
     # Compare h0..h7 to FIPS 180-4 §B.1 expected digest. The high 32
     # bits of each 64-bit slot are guaranteed zero by the asm's
-    # zero-extending 64-bit stores at unpack time (see line 472 of
-    # this file), so a `& 0xFFFFFFFF` mask is sufficient for the
-    # XOR-accumulate compare.
+    # zero-extending 64-bit stores at unpack time (the "Unpack scratch
+    # packed dwords back to ctx" step of `_sha_ni_compress_one`), so a
+    # `& 0xFFFFFFFF` mask is sufficient for the XOR-accumulate compare.
     var diff = 0;
     diff = diff | ((load64(&_sha_ni_st_ctx +  0) ^ 0xba7816bf) & 0xFFFFFFFF);
     diff = diff | ((load64(&_sha_ni_st_ctx +  8) ^ 0x8f01cfea) & 0xFFFFFFFF);

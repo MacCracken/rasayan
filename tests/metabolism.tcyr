@@ -7,9 +7,7 @@
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 include "src/integrate.cyr"
@@ -32,8 +30,8 @@ fn fb(b): f64 {
 
 # NaN (k 0), +inf (1), -inf (2): the non-finite values of Rust's hardening tests.
 fn nonfinite(k): f64 {
-    if (k == 0) { return _ry_nan(); }
-    var inf: f64 = _RY_INF;
+    if (k == 0) { return F64_NAN; }
+    var inf: f64 = F64_INFINITY;
     if (k == 1) { return inf; }
     return -inf;
 }
@@ -130,7 +128,7 @@ fn yields() {
     with_field(&m, 4, 2.0);
     y = ry_metabolic_state_aerobic_atp_yield(&m);
     assert(near(y, 30.0, tol), "oxygen above 1 is clamped");
-    with_field(&m, 4, _ry_nan());
+    with_field(&m, 4, F64_NAN);
     y = ry_metabolic_state_aerobic_atp_yield(&m);
     assert(near(y, 2.0, tol), "NaN oxygen counts as anoxia");
     return 0;
@@ -215,7 +213,7 @@ fn regeneration() {
     }
     var nan_m: RyMetabolicState;
     var zero_m: RyMetabolicState;
-    with_field(&nan_m, 4, _ry_nan());
+    with_field(&nan_m, 4, F64_NAN);
     with_field(&zero_m, 4, 0.0);
     c = ry_metabolic_state_consume_atp(&nan_m, 3.0);
     c = ry_metabolic_state_consume_atp(&zero_m, 3.0);
@@ -513,7 +511,7 @@ fn validation() {
     assert_eq(c2, RY_ERR_NEGATIVE_CONCENTRATION, "glucose < 0: NegativeConcentration");
     assert_eq(_ev_is("concentration out of range: glucose = -1 (must be >= 0)"), 1, "its Display text");
     ry_metabolic_state_default(&m);
-    m.nad_ratio = _ry_nan();
+    m.nad_ratio = F64_NAN;
     m.lactate = m1;
     var t3, c3 = ry_metabolic_state_validate(&m);
     assert_eq(c3, RY_ERR_NEGATIVE_CONCENTRATION, "the pools are checked before nad_ratio");

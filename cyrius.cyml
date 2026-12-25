@@ -4,17 +4,20 @@ version = "${file:VERSION}"
 description = "Rasayan — biochemistry engine: enzyme kinetics, metabolic pathways, signal transduction, protein structure, membrane transport, bioenergetics"
 license = "GPL-3.0-only"
 language = "cyrius"
-cyrius = "6.7.18"
+cyrius = "6.7.24"
 
 [build]
 entry = "src/main.cyr"
 output = "build/rasayan"
 
+# ganita: exp, expm1, ln and pow, correctly rounded (ADR 0003). float_text: Rust's and serde_json's text of an f64
+# (ADR 0004). bayan: the JSON reader's tree.
+#
 # sakshi and log are rasayan's logging (port plan §3.2: `src/logging.cyr` in [lib] from M1; probe 8). They are listed
 # here since M0 part 3b: part 3a's probe 8 found they resolved silently from the pinned toolchain's lib/ without being
 # vendored or locked (port-parity.md §3, probe 10). sakshi first: log.cyr includes it.
 [deps]
-stdlib = ["string", "fmt", "alloc", "vec", "str", "syscalls", "io", "args", "math", "result", "sakshi", "log", "bayan"]
+stdlib = ["string", "fmt", "alloc", "vec", "str", "syscalls", "io", "args", "math", "result", "sakshi", "log", "bayan", "float_text", "ganita"]
 
 # bote for [lib.mcp] (port plan P5, §3.2; selah's optional pattern). Only `cyrius deps --features mcp` resolves it, so a
 # [lib] build never compiles it. bote-core, not the full bundle (probe 6, port-parity.md §3): rasayan registers its
@@ -25,7 +28,7 @@ stdlib = ["string", "fmt", "alloc", "vec", "str", "syscalls", "io", "args", "mat
 # two define the same functions). Its own deps (libro, majra, patra, sigil) resolve and lock with it.
 [deps.bote]
 git = "https://github.com/MacCracken/bote.git"
-tag = "3.8.15"
+tag = "3.9.0"
 modules = ["dist/bote-core.cyr"]
 optional = true
 
@@ -34,19 +37,15 @@ default = []
 mcp = ["bote"]
 
 # The science bundle, dist/rasayan.cyr (`cyrius distlib`), in dependency order; no src/ file includes another (port
-# plan §4 step 3, P5). Since M0 part 2c-2 it holds the generated and vendored sources that exist so far: the
-# constants, the correctly rounded primitives (src/mathx_data.cyr before src/mathx.cyr, which reads its tables), the
-# shortest-digit f64 printer (src/fmtf.cyr, vendored at part 3b for probe 11; P7), the M1 foundation (error codes, the
-# guard layer, which writes its refusal events with fmtf's Display form, the integrators, and logging: RASAYAN_LOG and
-# the event helpers; json: the serde_json writers, readers at part 3b) and the table data. Each module joins at its
-# milestone, its data file ahead of it. src/ai_data.cyr is not here: it belongs to [lib.ai] (with src/ai.cyr, M8), as src/mcp.cyr to [lib.mcp].
+# plan §4 step 3, P5): the constants, mathx (what the stdlib lacks of Rust's f64), the M1 foundation (error codes, the
+# guard layer, the integrators, logging: RASAYAN_LOG and the event helpers, and json: the serde_json writers and
+# readers), then the science modules, each with its data file ahead of it. src/ai_data.cyr is not here: it belongs to
+# [lib.ai] (with src/ai.cyr, M8), as src/mcp.cyr to [lib.mcp].
 [lib]
 modules = [
     "src/constants.cyr",
     "src/constants_private.cyr",
-    "src/mathx_data.cyr",
     "src/mathx.cyr",
-    "src/fmtf.cyr",
     "src/error.cyr",
     "src/guard.cyr",
     "src/integrate.cyr",
@@ -106,9 +105,7 @@ modules = [
 modules = [
     "src/constants.cyr",
     "src/constants_private.cyr",
-    "src/mathx_data.cyr",
     "src/mathx.cyr",
-    "src/fmtf.cyr",
     "src/error.cyr",
     "src/guard.cyr",
     "src/integrate.cyr",
@@ -173,9 +170,7 @@ modules = [
 modules = [
     "src/constants.cyr",
     "src/constants_private.cyr",
-    "src/mathx_data.cyr",
     "src/mathx.cyr",
-    "src/fmtf.cyr",
     "src/error.cyr",
     "src/guard.cyr",
     "src/integrate.cyr",
@@ -240,9 +235,7 @@ modules = [
 modules = [
     "src/constants.cyr",
     "src/constants_private.cyr",
-    "src/mathx_data.cyr",
     "src/mathx.cyr",
-    "src/fmtf.cyr",
     "src/error.cyr",
     "src/guard.cyr",
     "src/integrate.cyr",
@@ -302,5 +295,6 @@ modules = [
     "src/ai_http.cyr",
 ]
 
+# freelist: bote-core calls it, and bote is optional here, so nothing else brings the leaf to the MCP tests.
 [test]
-stdlib = ["assert", "bench", "ganita", "overflow"]
+stdlib = ["assert", "bench", "overflow", "freelist"]

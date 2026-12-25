@@ -96,14 +96,11 @@ fn ry_jak_stat_state_validate(p: *RyJakStatState): Result {
     var k = 0;
     while (k < 4) {
         var value: f64 = load64(w + 8 * k);
-        var t = 0;
-        var v = 0;
         if (k == 3) {
-            t, v = _ry_guard_non_negative(name, value);
+            _ry_guard_non_negative(name, value)?;
         } else {
-            t, v = _ry_guard_fraction(name, value);
+            _ry_guard_fraction(name, value)?;
         }
-        if (is_err_result(t) == 1) { return Err(v); }
         name = name + strlen(name) + 1;
         k = k + 1;
     }
@@ -119,14 +116,11 @@ fn ry_jak_stat_config_validate(p: *RyJakStatConfig): Result {
     var k = 0;
     while (k < 11) {
         var value: f64 = load64(w + 8 * k);
-        var t = 0;
-        var v = 0;
         if (k == 1 || k == 4 || k == 10) {
-            t, v = _ry_guard_positive(name, value);
+            _ry_guard_positive(name, value)?;
         } else {
-            t, v = _ry_guard_non_negative(name, value);
+            _ry_guard_non_negative(name, value)?;
         }
-        if (is_err_result(t) == 1) { return Err(v); }
         name = name + strlen(name) + 1;
         k = k + 1;
     }
@@ -160,11 +154,11 @@ fn ry_jak_stat_state_tick(p: *RyJakStatState, c: *RyJakStatConfig, cytokine: f64
     # STAT: phosphorylated by JAK from the unphosphorylated pool (1 − 2·dimer − STAT-P), dephosphorylated back into it.
     # With the dimers held, STAT-P relaxes toward capacity · on / (on + off) at rate on + off.
     var free: f64 = 1.0 - 2.0 * p.stat_dimer;
-    var capacity: f64 = _ry_max(free, 0.0);
+    var capacity: f64 = f64_max(free, 0.0);
     var k_stat_on: f64 = ry_michaelis_menten(jak, c.stat_vmax, c.stat_km);
     var k_stat_off: f64 = c.stat_phosphatase_rate;
     var room: f64 = capacity - p.stat_phosphorylated;
-    var headroom: f64 = _ry_max(room, 0.0);
+    var headroom: f64 = f64_max(room, 0.0);
     var v_stat_on: f64 = k_stat_on * headroom;
     var k_stat: f64 = k_stat_on + k_stat_off;
     if (k_stat > 0.0) {
@@ -181,7 +175,7 @@ fn ry_jak_stat_state_tick(p: *RyJakStatState, c: *RyJakStatConfig, cytokine: f64
     var phospho_total: f64 = sp0 + 2.0 * d;
     var d_new: f64 = (d + kf_dt * phospho_total) / (1.0 + kd_dt + 2.0 * kf_dt);
     var rest: f64 = phospho_total - 2.0 * d_new;
-    var p_new: f64 = _ry_max(rest, 0.0);
+    var p_new: f64 = f64_max(rest, 0.0);
     var v_dimer: f64 = c.dimer_rate * sp0 * p_new;
     p.stat_dimer = d_new;
     p.stat_phosphorylated = p_new;

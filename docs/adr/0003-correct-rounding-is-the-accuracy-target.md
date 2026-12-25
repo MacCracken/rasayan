@@ -1,6 +1,6 @@
 # 0003 — Correct rounding is the accuracy target
 
-**Status**: Accepted
+**Status**: Accepted; amended for 2.1.0 (where the functions live, below)
 **Date**: 2026-11-16
 
 **Item 2 superseded by [0005](0005-accuracy-is-the-reference.md)** (2026-11-17): the golden rows hold the correctly rounded values themselves; the `.cr.tsv` files are gone and no row is "accepted under ADR 0003".
@@ -45,3 +45,18 @@ built on them), which the stdlib `f64_min`/`f64_max` do not share.
 
 - **Stdlib polyfills (≤ 1 ulp, same bits).** Not correctly rounded and no expm1.
 - **Copy glibc's bits.** Target-dependent and knowingly wrong in the last place.
+
+## Amendment — 2.1.0 (2026-12-24): the functions are the stdlib's
+
+The decision stands and every golden row keeps its bits. The shared set the *Negative* consequence waits for exists:
+
+- **exp, expm1, ln and pow are ganita's** `ganita_f64_exp_cr`, `ganita_f64_expm1_cr`, `ganita_f64_ln_cr` and
+  `ganita_f64_pow_cr` (since ganita 1.3.0; 1.5.1 in cyrius 6.7.24's stdlib). The copy in `src/mathx.cyr`, its tables
+  (`src/mathx_data.cyr`) and their generator are gone.
+- **`min`, `max`, `clamp` and the saturating `as u32` are the stdlib's** `f64_min`, `f64_max`, `f64_clamp` and
+  `f64_to_u32_sat`: since cyrius 6.7.21 they follow Rust in both operands. `src/mathx.cyr` keeps three small functions:
+  `_ry_powi` (Rust's repeated multiplication), and `_ry_is_nan` / `_ry_is_finite`, which every guard inlines.
+- **What checks them here.** The class-C golden rows compare exactly, as before. `tests/rounding.tcyr` holds 57 results
+  from MPFR at arguments chosen to be hard to round or at a branch's edge (`scripts/oracle/rounding_cases.py`), and
+  `scripts/oracle/cr_verify.py` compares ganita's functions with MPFR over a sweep, so a ganita that stopped rounding
+  correctly fails rasayan's gates and not only its own.

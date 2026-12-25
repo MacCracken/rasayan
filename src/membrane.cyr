@@ -7,7 +7,7 @@
 #
 # Every operation is in Rust's order: tests/golden/membrane.tsv compares each function with the oracle's at ≤ 2 ulp
 # where only + − × ÷ run (class B, expected 0) and at 0 ulp against the corrected oracle where Nernst and Goldman call
-# `ln` (class C, ADR 0003: `_ry_cr_ln`).
+# `ln` (class C, ADR 0003: `ganita_f64_ln_cr`).
 #
 # The Cyrius forms (ADR 0002 row 10):
 # - MembranePermeability and IonicState are structs (RyMembranePermeability, RyIonicState); methods and `goldman`
@@ -46,7 +46,7 @@ fn ry_nernst(temp_kelvin: f64, z, conc_out: f64, conc_in: f64): f64 {
     var rt: f64 = RY_R_GAS * temp_kelvin;
     var zfar: f64 = zf * RY_FARADAY;
     var k: f64 = rt / zfar;
-    var l: f64 = _ry_cr_ln(ratio);
+    var l: f64 = ganita_f64_ln_cr(ratio);
     var r: f64 = k * l * 1000.0;
     return r;
 }
@@ -94,7 +94,7 @@ fn ry_goldman(temp_kelvin: f64, ions: *RyIonicState, perm: *RyMembranePermeabili
     if (_ry_membrane_finite_positive(ratio) == 0) { return 0.0; }
     var rt: f64 = RY_R_GAS * temp_kelvin;
     var k: f64 = rt / RY_FARADAY;
-    var l: f64 = _ry_cr_ln(ratio);
+    var l: f64 = ganita_f64_ln_cr(ratio);
     var r: f64 = k * l * 1000.0;
     return r;
 }
@@ -145,8 +145,7 @@ fn ry_membrane_permeability_validate(p: *RyMembranePermeability): Result {
     var k = 0;
     while (k < 3) {
         var value: f64 = load64(w + 8 * k);
-        var t, v = _ry_guard_finite(name, value);
-        if (is_err_result(t) == 1) { return Err(v); }
+        _ry_guard_finite(name, value)?;
         if (value < 0.0) {
             return Err(_ry_fail_f(RY_ERR_INVALID_PARAMETER, name, value, "permeability must be non-negative", 0, 0.0));
         }
@@ -185,8 +184,7 @@ fn ry_ionic_state_validate(p: *RyIonicState): Result {
     var k = 0;
     while (k < 6) {
         var value: f64 = load64(w + 8 * k);
-        var t, v = _ry_guard_non_negative(name, value);
-        if (is_err_result(t) == 1) { return Err(v); }
+        _ry_guard_non_negative(name, value)?;
         name = name + strlen(name) + 1;
         k = k + 1;
     }

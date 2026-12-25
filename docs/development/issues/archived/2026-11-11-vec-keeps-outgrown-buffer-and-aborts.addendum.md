@@ -1,5 +1,11 @@
 <!-- Draft addendum: appended to cyrius/docs/development/issues/2026-11-11-vec-keeps-outgrown-buffer-and-aborts.md -->
 
+**Status:** ✅ **RESOLVED** in cyrius 6.7.21 (closed here with rasayan 2.1.0).
+
+**How it was closed.** `vec_push_a` returns -1 on a capacity overflow too, and `str_builder_putc_a` exists. rasayan
+2.1.0 writes its text through the stdlib's non-aborting forms: the JSON writers, the MCP replies and the AI client's
+request body. `src/` still uses no `vec`: a caller's buffer is faster and allocates nothing.
+
 ## Also needed: rasayan, and the same abort in `str_builder` (2026-11-16, cyrius 6.7.18)
 
 rasayan's library rule is pravash's (no aborts in library code; every error a returned code). Its M0 probe 3

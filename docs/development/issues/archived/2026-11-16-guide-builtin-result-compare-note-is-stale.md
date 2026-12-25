@@ -1,13 +1,20 @@
-# The guide's 6.6.10 note says a compare of builtin results is an integer compare of the bits; at 6.7.18 it is IEEE — open
+# The guide's 6.6.10 note says a compare of builtin results is an integer compare of the bits; at 6.7.18 it is IEEE — RESOLVED
 
-**Status:** 🟡 **OPEN** — verified on cyrius 6.7.18 (x86_64), 2026-11-16, against `docs/guides/cyrius-guide.md` at that
-release. The repro exits 1.
+**Status:** ✅ **RESOLVED** in cyrius 6.7.20 (closed here with rasayan 2.1.0). Was 🟡 **OPEN** — verified on cyrius
+6.7.18 (x86_64), 2026-11-16, against `docs/guides/cyrius-guide.md` at that release. The repro exits 1.
 **Placement:** unpinned — 6.x-line backlog (documentation).
 **Discovered:** 2026-11-16, by rasayan's Rust → Cyrius port (M0 step 9, probe 12, trap 11;
 `rasayan/docs/development/port-parity.md` §3).
 **Reporter:** rasayan 2.0.0 port.
 **Severity:** **Low.** Documentation only; the compiler is right.
 **Affects:** `docs/guides/cyrius-guide.md` ("Float builtin results in arithmetic (6.6.10)").
+
+## How it was closed
+
+The guide's note now says when such a compare is IEEE (the builtin's last argument is a typed float or a float
+literal) and when it compares the bits (an untyped argument). The note was half right: the report below measured typed
+arguments only. The reproducer was run again for 2.1.0 against the guide at tag 6.7.24 and exits 0. rasayan's own
+rule, to bind a result to an `: f64` local before comparing it, covers both cases and stays.
 
 ## Summary
 

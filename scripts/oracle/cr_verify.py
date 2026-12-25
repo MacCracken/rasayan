@@ -1,4 +1,5 @@
-"""Verify src/mathx.cyr's correctly rounded exp, expm1, ln and pow against MPFR (ADR 0003), on every target.
+"""Verify the correctly rounded functions rasayan computes on, ganita's exp, expm1, ln and pow, against MPFR (ADR
+0003), on every target.
 
     python3 -I -B scripts/oracle/cr_verify.py --quick                # routine: a fixed 1/10 sample, ELF + aarch64
     python3 -I -B scripts/oracle/cr_verify.py                        # the full run, for the record: ELF, aarch64, PE
@@ -8,43 +9,33 @@
                                                                      # (default build/cr-verify, gitignored)
     python3 -I -B scripts/oracle/cr_verify.py --quick --tamper ln    # self-test: must report mismatches and exit 1
 
-Exit status 1 on any mismatch, fast/full disagreement or cross-target difference; 2 on a build or run failure.
+Exit status 1 on any mismatch or cross-target difference; 2 on a build or run failure.
 
-Vendored from ushma's scripts/oracle/cr_verify.py (ushma commit 24893c9; kimiya's originally, kimiya commit 5b14c85),
-cut to the four primitives rasayan calls (port plan §7.1): `_ry_cr_exp`, `_ry_cr_expm1`, `_ry_cr_ln`, `_ry_cr_pow`
-(src/mathx.cyr, M0 part 2c-2). ushma's argument families for exp, expm1, ln and pow are kept unchanged, with their
-seeds, so they generate the same arguments as ushma's and kimiya's runs; atan2 and tanh, ushma's x^2.5 check
-(Redlich–Kwong) and the bond/dihedral geometry are dropped. What rasayan adds (M0 part 2c-3):
-- rasayan's call sites over their ranges, from the golden grids (scripts/oracle/src/m_math.rs), each with its own
-  seed: Arrhenius exponents for exp, the integrators' (−y).exp_m1() for expm1, Nernst / Goldman ratios for ln, and
-  Hill (k/s)^n, Q10^(ΔT/10) and the Henderson–Hasselbalch 10^x (integers and half-integers, exact, and ulps around
-  them) for pow;
-- every class-C argument of the golden corpus (tests/golden/math.tsv), including the 96 glibc misrounds
-  (math.cr.tsv);
-- the special values of all four functions (not only pow's) against glibc as well as MPFR;
-- `--quick`, a deterministic 1/10 sample of every section (all of the special/hard and corpus sections), the accurate
-  path forced on 10,000;
-- `--tamper`, the self-test;
-- the driver reads its job's size from the job file, so it is built once, before the arguments exist.
+ganita, a stdlib library, verifies its own functions; this checks the copy the pinned toolchain ships, at the
+arguments rasayan's formulas reach. The argument families for exp, expm1, ln and pow are those of ushma's (and
+kimiya's) runs, with their seeds. rasayan's own:
+- its call sites over their ranges, from the golden grids (scripts/oracle/src/m_math.rs), each with its own seed:
+  Arrhenius exponents for exp, the integrators' (−y).exp_m1() for expm1, Nernst / Goldman ratios for ln, and Hill
+  (k/s)^n, Q10^(ΔT/10) and the Henderson–Hasselbalch 10^x (integers and half-integers, exact, and ulps around them)
+  for pow;
+- every class-C argument of the golden corpus (tests/golden/math.tsv);
+- the special values of all four functions against glibc as well as MPFR;
+- `--quick`, a deterministic 1/10 sample of every section (all of the special/hard and corpus sections);
+- `--tamper`, the self-test.
 
-For each primitive it generates seeded arguments (deterministic: random.Random with fixed seeds), runs a Cyrius
-driver that calls the function on every argument on each target, and compares every result bit for bit with the
-correctly rounded MPFR value (scripts/oracle/mpfr_ref.py: MPFR at 53 bits with binary64's exponent range,
-subnormalized). Each primitive gets:
-- about 10^6 arguments: binade-uniform over the domain plus the dense regions where the code changes path or the
-  rounding is delicate (thresholds ± thousands of ulps, reduction boundaries, tiny-argument ends, table edges), every
-  special and exact case (pow with integer and half-integer exponents, perfect squares and cubes, powers of two, exact
-  ties such as pow(3·2^-215, 5)), and the known hard-to-round arguments (Lefèvre–Muller for exp and ln; Hubrecht,
-  Jeannerod and Zimmermann for pow);
-- the accurate path forced (the `_ry_cr_<f>_acc` entry point) on 100,000 of them plus the special/hard and corpus
-  sections;
-- the fast path (`_ry_cr_<f>_fast`) checked against the full result wherever its rounding test passes;
-- the same bits, and the same fast-path flags, on every target.
+For each function it generates seeded arguments (deterministic: random.Random with fixed seeds), runs a Cyrius driver
+that calls the function on every argument on each target, and compares every result bit for bit with the correctly
+rounded MPFR value (scripts/oracle/mpfr_ref.py: MPFR at 53 bits with binary64's exponent range, subnormalized). Each
+gets about 10^6 arguments: binade-uniform over the domain plus the dense regions where the rounding is delicate
+(thresholds ± thousands of ulps, reduction boundaries, tiny-argument ends, table edges), every special and exact case
+(pow with integer and half-integer exponents, perfect squares and cubes, powers of two, exact ties such as
+pow(3·2^-215, 5)), and the known hard-to-round arguments (Lefèvre–Muller for exp and ln; Hubrecht, Jeannerod and
+Zimmermann for pow).
 
 The driver is built into --work (build/cr-verify) with the project's cyrius.cyml, and any compiler warning fails
 the build; job and result files are written there too, never to /tmp, and deleted after each run. Targets run one at
 a time, and a run counts only if its result file has exactly the expected size (an emulator under load can stop
-short; one retry, reported). Every target must give the same bits and the same fast-path flags as the first.
+short; one retry, reported). Every target must give the same bits as the first.
 """
 import array
 import importlib.util
@@ -70,23 +61,26 @@ def _load(name):
 
 mpfr_ref = _load("mpfr_ref")
 
-FUNCS = [  # (id, name, full entry, accurate entry, MPFR reference, glibc name, golden fn); ids as kimiya's
-    (0, "exp", "_ry_cr_exp", "_ry_cr_exp_acc", mpfr_ref.exp, "exp", "f64::exp"),
-    (2, "expm1", "_ry_cr_expm1", "_ry_cr_expm1_acc", mpfr_ref.expm1, "expm1", "f64::exp_m1"),
-    (3, "ln", "_ry_cr_ln", "_ry_cr_ln_acc", mpfr_ref.log, "log", "f64::ln"),
-    (5, "pow", "_ry_cr_pow", "_ry_cr_pow_acc", mpfr_ref.pow, "pow", "f64::powf"),
+FUNCS = [  # (id, name, the Cyrius function, MPFR reference, glibc name, golden fn)
+    (0, "exp", "ganita_f64_exp_cr", mpfr_ref.exp, "exp", "f64::exp"),
+    (2, "expm1", "ganita_f64_expm1_cr", mpfr_ref.expm1, "expm1", "f64::exp_m1"),
+    (3, "ln", "ganita_f64_ln_cr", mpfr_ref.log, "log", "f64::ln"),
+    (5, "pow", "ganita_f64_pow_cr", mpfr_ref.pow, "pow", "f64::powf"),
 ]
 ARITY = {5: 2}   # argument words; 1 elsewhere
 N_UNIFORM = 700_000
-N_ACC = 100_000
 QUICK_DIV = 10          # --quick keeps 1 argument in QUICK_DIV of every sampled section
-QUICK_ACC = 10_000
-FORCED = ("special+hard", "golden corpus (class C)")   # sections run whole in --quick, and all forced accurate
+WHOLE = ("special+hard", "golden corpus (class C)")   # sections run whole in --quick
 
 fb = mpfr_ref.from_bits
 bits = mpfr_ref.bits
 INF = float("inf")
 NAN = float("nan")
+
+# Where each function's result leaves the finite or the distinguishable range: the last argument before it does (found
+# with MPFR). Only the centres of dense sampling; every result is compared with MPFR whatever these are.
+LIMITS = {"EXP_OVF": 709.782712893384, "EXP_UNF": -745.1332191019411, "EXPM1_OVF": 709.782712893384,
+          "EXPM1_M1": -37.42994775023704}
 
 
 def ulps(x, k):
@@ -389,36 +383,24 @@ RY_SEEDS = {"exp": 3001, "expm1": 3003, "ln": 3004, "pow": 3006}      # rasayan'
 
 
 def gen_args(root, fid, name, gfn, lim, quick):
-    """(arguments, accurate-forced arguments, [(section, start, end)]) for one function."""
+    """The arguments for one function."""
     rng = random.Random(SEEDS[name])
     sections = {"exp": args_exp, "expm1": args_expm1, "ln": args_log, "pow": args_pow}[name](rng, lim)
     sections += {"exp": ry_exp, "expm1": ry_expm1, "ln": ry_ln, "pow": ry_pow}[name](random.Random(RY_SEEDS[name]))
     sections.append(("golden corpus (class C)", golden_args(root, gfn, ARITY.get(fid, 1))))
-    if quick:   # a fixed sample of each section, in order; the forced sections whole
+    if quick:   # a fixed sample of each section, in order; the special and corpus sections whole
         qr = random.Random(7)
-        sections = [(tag, sec if tag in FORCED else [sec[i] for i in sorted(qr.sample(range(len(sec)),
-                                                                                      len(sec) // QUICK_DIV))])
+        sections = [(tag, sec if tag in WHOLE else [sec[i] for i in sorted(qr.sample(range(len(sec)),
+                                                                                    len(sec) // QUICK_DIV))])
                     for tag, sec in sections]
-    xs = []
-    spans = []
-    for tag, sec in sections:
-        spans.append((tag, len(xs), len(xs) + len(sec)))
-        xs += sec
-    head = [a for tag, sec in sections if tag in FORCED for a in sec]
-    k = QUICK_ACC if quick else N_ACC
-    acc = head + [xs[i] for i in random.Random(77).sample(range(len(xs)), min(k, len(xs)))]
-    return xs, acc, spans
+    return [x for _, sec in sections for x in sec]
 
 
 # The driver. Its own names carry `crv_`: the stdlib leaves share one namespace with it.
 PROBE = r'''# GENERATED by scripts/oracle/cr_verify.py; do not edit (the script rewrites it on every run).
 #
-# Reads job.bin (u64 words: function id, mode, n, then n arguments, two words each for pow) and writes res.bin.
-# Mode 0: for each argument the function's result, the fast path's result, and one byte, 1 if the fast path's
-# rounding test passed. Mode 1: the accurate path's result (twice) and a 0 byte. Exit status 0, or 2 to 5 on a bad
-# job, a failed allocation or a failed write.
-include "src/mathx_data.cyr"
-include "src/mathx.cyr"
+# Reads job.bin (u64 words: function id, n, then n arguments, two words each for pow) and writes res.bin, the n
+# results. Exit status 0, or 2 to 5 on a bad job, a failed allocation or a failed write.
 
 # --tamper's self-test: the id of a function whose result the driver corrupts at one argument, or -1.
 var CRV_TAMPER = TAMPER_FID;
@@ -431,53 +413,41 @@ fn crv_arity(fid): i64 {
     return 0;
 }
 
-# (full result, fast result, fast flag) in mode 0, (accurate result, accurate result, 0) in mode 1.
+# The function fid at x (and y for pow).
 #must_use
-fn crv_run(fid, mode, x: f64, y: f64): (f64, f64, i64) {
-    if (mode == 1) {
-        if (fid == 0) { var a: f64 = _ry_cr_exp_acc(x); return (a, a, 0); }
-        if (fid == 2) { var c: f64 = _ry_cr_expm1_acc(x); return (c, c, 0); }
-        if (fid == 3) { var d: f64 = _ry_cr_ln_acc(x); return (d, d, 0); }
-        var f: f64 = _ry_cr_pow_acc(x, y);
-        return (f, f, 0);
-    }
-    if (fid == 0) { var g: f64 = _ry_cr_exp(x); var gf, go = _ry_cr_exp_fast(x); return (g, gf, go); }
-    if (fid == 2) { var h: f64 = _ry_cr_expm1(x); var hf, ho = _ry_cr_expm1_fast(x); return (h, hf, ho); }
-    if (fid == 3) { var j: f64 = _ry_cr_ln(x); var jf, jo = _ry_cr_ln_fast(x); return (j, jf, jo); }
-    var l: f64 = _ry_cr_pow(x, y);
-    var lf, lo = _ry_cr_pow_fast(x, y);
-    return (l, lf, lo);
+fn crv_run(fid, x: f64, y: f64): f64 {
+    if (fid == 0) { return ganita_f64_exp_cr(x); }
+    if (fid == 2) { return ganita_f64_expm1_cr(x); }
+    if (fid == 3) { return ganita_f64_ln_cr(x); }
+    return ganita_f64_pow_cr(x, y);
 }
 
 # Reads the job (its header first, for the size), runs every argument, writes the results.
 fn main(): i64 {
     alloc_init();
-    var hdr = alloc(24);
-    if (file_read_all("job.bin", hdr, 24) != 24) { return 2; }
+    var hdr = alloc(16);
+    if (file_read_all("job.bin", hdr, 16) != 16) { return 2; }
     var fid = load64(hdr);
-    var mode = load64(hdr + 8);
-    var n = load64(hdr + 16);
+    var n = load64(hdr + 8);
     var ar = crv_arity(fid);
-    if (ar == 0 || mode < 0 || mode > 1 || n <= 0 || n > 50000000) { return 2; }
-    var size = 8 * (3 + ar * n);
+    if (ar == 0 || n <= 0 || n > 50000000) { return 2; }
+    var size = 8 * (2 + ar * n);
     var buf = alloc(size + 8);
-    var out = alloc(17 * n + 8);
+    var out = alloc(8 * n + 8);
     if (buf == 0 || out == 0) { return 3; }
     if (file_read_all("job.bin", buf, size + 8) != size) { return 4; }
     var i = 0;
     while (i < n) {
-        var at = buf + 24 + 8 * ar * i;
+        var at = buf + 16 + 8 * ar * i;
         var x: f64 = load64(at);
         var y: f64 = 0.0;
         if (ar == 2) { y = load64(at + 8); }
-        var r, rf, ok = crv_run(fid, mode, x, y);
+        var r: f64 = crv_run(fid, x, y);
         store64(out + 8 * i, r);
-        store64(out + 8 * n + 8 * i, rf);
-        store8(out + 16 * n + i, ok);
         if (fid == CRV_TAMPER && i == n / 2) { store64(out + 8 * i, load64(out + 8 * i) ^ 1); }
         i = i + 1;
     }
-    if (file_write_all("res.bin", out, 17 * n) != 17 * n) { return 5; }
+    if (file_write_all("res.bin", out, 8 * n) != 8 * n) { return 5; }
     return 0;
 }
 
@@ -507,11 +477,11 @@ def build(root, work, targets, tamper_fid):
             sys.exit(2)
 
 
-def run_probe(work, target, fid, mode, args):
-    """(results, fast results, fast flags) for the arguments (floats, or (x, y) pairs for pow)."""
+def run_probe(work, target, fid, args):
+    """The function's result bits for the arguments (floats, or (x, y) pairs for pow)."""
     _, out, runner = TARGETS[target]
     n = len(args)
-    job = array.array("Q", (fid, mode, n))
+    job = array.array("Q", (fid, n))
     if isinstance(args[0], tuple):
         job.extend(bits(v) for a in args for v in a)
     else:
@@ -524,22 +494,22 @@ def run_probe(work, target, fid, mode, args):
         if res.exists():
             res.unlink()
         r = subprocess.run([*runner, str(work / out)], cwd=work, capture_output=True, env=env)
-        if r.returncode == 0 and res.exists() and res.stat().st_size == 17 * n:
+        if r.returncode == 0 and res.exists() and res.stat().st_size == 8 * n:
             break
         if attempt == 0:
             size = res.stat().st_size if res.exists() else None
-            print(f"  (retrying on {target}: exit {r.returncode}, res.bin {size} bytes, want {17 * n})")
-    if r.returncode != 0 or not res.exists() or res.stat().st_size != 17 * n:
+            print(f"  (retrying on {target}: exit {r.returncode}, res.bin {size} bytes, want {8 * n})")
+    if r.returncode != 0 or not res.exists() or res.stat().st_size != 8 * n:
         print(r.stdout.decode(errors="replace")[-2000:], r.stderr.decode(errors="replace")[-2000:])
         size = res.stat().st_size if res.exists() else None
-        print(f"cr_verify: driver failed on {target} (exit {r.returncode}, res.bin {size} bytes, want {17 * n})")
+        print(f"cr_verify: driver failed on {target} (exit {r.returncode}, res.bin {size} bytes, want {8 * n})")
         sys.exit(2)
     data = res.read_bytes()
     res.unlink()
     (work / "job.bin").unlink()
     words = array.array("Q")
-    words.frombytes(data[:16 * n])
-    return words[:n], words[n:], data[16 * n:]
+    words.frombytes(data)
+    return words
 
 
 def same(a, b):
@@ -567,16 +537,16 @@ def _libm(name, arity):
 
 
 def special_checks(work, target, funcs):
-    """Each function's special values and published hard cases: ours, MPFR and glibc. True if ours differs from
+    """Each function's special values and published hard cases: ganita, MPFR and glibc. True if ganita differs from
     MPFR anywhere (glibc is reported, not gated)."""
     failed = False
-    for fid, name, _, _, ref, gname, _ in funcs:
+    for fid, name, _, ref, gname, _ in funcs:
         sp = {"exp": SPECIALS + HARD_EXP + [-h for h in HARD_EXP],
               "expm1": SPECIALS + HARD_EXP + [-h for h in HARD_EXP],
               "ln": SPECIALS + HARD_LN + [-1.0, -INF, -2.5],
               "pow": pow_specials() + HARD_POW}[name]
         g = _libm(gname, ARITY.get(fid, 1))
-        got, _, _ = run_probe(work, target, fid, 0, sp)
+        got = run_probe(work, target, fid, sp)
         n_om = n_og = n_mg = 0
         for i, a in enumerate(sp):
             m = bits(ref_of(ref, a))
@@ -584,10 +554,10 @@ def special_checks(work, target, funcs):
             if not same(m, gl):
                 n_mg += 1
                 print(f"  special: MPFR and glibc differ at {call(name, a)}: MPFR {m:016x}, glibc {gl:016x}, "
-                      f"ours {got[i]:016x}")
+                      f"ganita {got[i]:016x}")
             n_om += not same(got[i], m)
             n_og += not same(got[i], gl)
-        print(f"{name} special values and hard cases: {len(sp)}; ours vs MPFR {n_om} differ, ours vs glibc {n_og}, "
+        print(f"{name} special values and hard cases: {len(sp)}; ganita vs MPFR {n_om} differ, ganita vs glibc {n_og}, "
               f"MPFR vs glibc {n_mg}")
         failed |= bool(n_om)
     return failed
@@ -620,8 +590,6 @@ def main():
         sys.exit(2)
     t_start = time.time()
     work.mkdir(parents=True, exist_ok=True)
-    tables = _load("mathx_tables")
-    lim = {k: fb(v) for k, v in tables.limits().items()}
     tamper_fid = next((f[0] for f in FUNCS if f[1] == tamper), -1)
     build(root, work, targets, tamper_fid)
     funcs = [f for f in FUNCS if only is None or f[1] in only]
@@ -630,45 +598,26 @@ def main():
           + (f"; TAMPERED: {tamper}'s result has its last bit flipped at one argument per run" if tamper else ""))
 
     failed = False
-    for fid, name, full, accname, ref, _, gfn in funcs:
+    for fid, name, full, ref, _, gfn in funcs:
         t0 = time.time()
-        xs, acc, spans = gen_args(root, fid, name, gfn, lim, quick)
+        xs = gen_args(root, fid, name, gfn, LIMITS, quick)
         want = array.array("Q", (bits(ref_of(ref, a)) for a in xs))
-        want_acc = array.array("Q", (bits(ref_of(ref, a)) for a in acc))
         t_ref = time.time() - t0
         first = None
         for t in targets:
             t1 = time.time()
-            got, gotf, flags = run_probe(work, t, fid, 0, xs)
-            got_acc, _, _ = run_probe(work, t, fid, 1, acc)
+            got = run_probe(work, t, fid, xs)
             t_run = time.time() - t1
             bad = [i for i in range(len(xs)) if got[i] != want[i] and not same(got[i], want[i])]
-            bad_acc = [i for i in range(len(acc)) if got_acc[i] != want_acc[i] and not same(got_acc[i], want_acc[i])]
-            bad_fast = [i for i in range(len(xs)) if flags[i] == 1 and gotf[i] != got[i]]
             for i in bad[:5]:
                 print(f"  MISMATCH {call(full, xs[i])} on {t}: got {got[i]:016x}, want {want[i]:016x}")
-            for i in bad_acc[:5]:
-                print(f"  MISMATCH {call(accname, acc[i])} on {t}: got {got_acc[i]:016x}, want {want_acc[i]:016x}")
-            for i in bad_fast[:5]:
-                print(f"  FAST/FULL DIFFER {call(full + '_fast', xs[i])} on {t}: {gotf[i]:016x} vs {got[i]:016x}")
-            slow = len(xs) - sum(flags)
-            if first is None:
-                first = (got, got_acc, flags)
-                xdiff = 0
-            else:
-                xdiff = sum(1 for a, b in zip(got, first[0]) if a != b) + \
-                    sum(1 for a, b in zip(got_acc, first[1]) if a != b) + \
-                    sum(1 for a, b in zip(flags, first[2]) if a != b)
-            print(f"{name:6} {t:8} {len(xs):9,} args: {len(bad)} mismatches; accurate path forced on "
-                  f"{len(acc):,}: {len(bad_acc)} mismatches; fast path: {len(bad_fast)} differ, fell back "
-                  f"{slow:,} ({slow / len(xs):.2e}); bits or flags differing from {targets[0]}: {xdiff} "
+            first = first if first is not None else got
+            xdiff = sum(1 for a, b in zip(got, first) if a != b)
+            print(f"{name:6} {t:8} {len(xs):9,} args: {len(bad)} mismatches; bits differing from {targets[0]}: {xdiff} "
                   f"[{t_run:.0f} s]")
-            failed |= bool(bad or bad_acc or bad_fast or xdiff)
-            if t == targets[0]:
-                rates = [f"{tag} {(b - a) - sum(flags[a:b])}/{b - a}" for tag, a, b in spans]
-                print("         fallbacks by section: " + "; ".join(rates))
+            failed |= bool(bad or xdiff)
         print(f"       [{name}: {time.time() - t0:.0f} s, of which arguments and MPFR {t_ref:.0f} s]")
-        del xs, acc, want, want_acc, first
+        del xs, want, first
 
     failed |= special_checks(work, targets[0], funcs)
     import resource

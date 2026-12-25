@@ -66,8 +66,8 @@ fn _ry_ai_fail(code, r): i64 {
             var hd[24];
             var b[64];
             var sb = _ry_sb_on(&hd, &b, 64);
-            str_builder_add_cstr(sb, "HTTP status ");
-            str_builder_add_int(sb, st);
+            _ry_sb_cstr(sb, "HTTP status ");
+            _ry_sb_int(sb, st);
             return _ry_fail_text(code, load64(sb), load64(sb + 8));
         }
         var why = "an answer hoosh 1.3 would not read";

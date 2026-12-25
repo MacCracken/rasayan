@@ -9,14 +9,14 @@
 # build/probe-mcp/ and build/probe-json/.
 # Then:
 # - every probe builds on x86_64 with no warning line, except p12, which holds the f64 traps on purpose and must give
-#   exactly its 8 diagnostics; p12's exponent-literal trap (-D P12_EXPONENT) must be a compile error;
+#   exactly its 9 diagnostics; p12's exponent-literal trap (-D P12_EXPONENT) must be a compile error;
 # - p1 (sub-step counts) and p4 (the implicit NADH solves) must agree with the reference on every row, on x86_64 ELF,
 #   aarch64 (qemu) and x86_64 PE (wine), one target at a time, each log checked for its summary line (wine can truncate
 #   output under load and still exit 0); p4's control build (-D P4_ALT, the algebraically equal secant step) must NOT
 #   agree, which shows the comparison sees a 1-ulp difference;
 # - p2 (copies without the heap), p3 (wide results) and p5 (the network's 10^6-step soak, M5) check their own
 #   claims and exit 1 if one fails;
-# - p6 (bote 3.8.15, part 3b) answers the reference MCP requests on x86_64 ELF, aarch64 and PE, and p6_compare.py must
+# - p6 (bote, part 3b) answers the reference MCP requests on x86_64 ELF, aarch64 and PE, and p6_compare.py must
 #   find every tools/call payload and the inputSchema byte-identical and no difference but the recorded ones;
 # - p7 (hoosh 2.12.3, P8; since M8 part 2 rasayan's ai client itself): the reference client probe_ai.py and p7_hoosh
 #   each make the client's eight calls against their own
@@ -24,7 +24,8 @@
 #   Content-Type and Accept, and every outcome line identical (x86_64 ELF);
 # - p10 (the manifest and the bundles) runs p10_manifest.sh, which checks its own claims (consumers on three targets);
 # - p11 (JSON, P7) must reproduce every serde_json document byte for byte and read every one bayan accepts back
-#   exactly, and fmtf must match serde_json and Display on every double (x86_64 ELF and PE; aarch64 outside --gate);
+#   exactly, and lib/float_text.cyr must match serde_json and Display on every double (x86_64 ELF and PE; aarch64
+#   outside --gate);
 #   its control build (-D P11_ALT, bayan's own printer) must NOT agree;
 # - --gate leaves out the pure measurements (p0, p8, p12's run), which only build there.
 # Everything is written under build/ (gitignored), never /tmp.
@@ -57,14 +58,14 @@ for p in p0_math p1_substeps p2_memory p3_wide_results p4_solver p5_soak p6_bote
     fi
     w=$(grep -c 'warning' "$OUT/$p.build")
     expect=0
-    [ "$p" = p12_f64_hygiene ] && expect=8
+    [ "$p" = p12_f64_hygiene ] && expect=9
     echo "probe build $p: $w warning lines (expected $expect)"
     [ "$w" -eq "$expect" ] || FAILED+=("build $p: $w warning lines, expected $expect")
 done
 if cyrius build -D P12_EXPONENT scripts/probes/p12_f64_hygiene.cyr "$OUT/p12e" > "$OUT/p12e.build" 2>&1; then
     FAILED+=("p12: an exponent literal compiled")
 else
-    grep -qE "expected ';', got identifier 'e'" "$OUT/p12e.build" || FAILED+=("p12: the exponent literal's error changed")
+    grep -q "exponent notation is not supported in literals" "$OUT/p12e.build" || FAILED+=("p12: the exponent literal's error changed")
     echo "probe build p12 -D P12_EXPONENT: a compile error, as expected"
 fi
 
@@ -159,7 +160,7 @@ runs p7_hoosh 'probe 7: differences 0$' python3 -I -B scripts/probes/p7_compare.
 # p10: the manifest, the bundles and their consumers (its own checks).
 runs p10_manifest 'probe 10: all checks passed$' bash scripts/probes/p10_manifest.sh
 
-# p11 on x86_64 ELF and PE (fmtf is integer arithmetic; aarch64 outside --gate), and its control.
+# p11 on x86_64 ELF and PE (the printer is integer arithmetic; aarch64 outside --gate), and its control.
 p11t="elf pe"
 [ "$GATE" -eq 0 ] && p11t="elf pe aarch64"
 for t in $p11t; do

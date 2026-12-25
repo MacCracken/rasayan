@@ -1,6 +1,7 @@
-# An `include "lib/X.cyr"` of a stdlib module the manifest does not list compiles the toolchain's copy, unvendored and unlocked, with no word — open
+# An `include "lib/X.cyr"` of a stdlib module the manifest does not list compiles the toolchain's copy, unvendored and unlocked, with no word — RESOLVED
 
-**Status:** 🟡 **OPEN** — verified on cyrius 6.7.18 (x86_64), 2026-11-16. The repro exits 1.
+**Status:** ✅ **RESOLVED** in cyrius 6.7.20 (closed here with rasayan 2.1.0). Was 🟡 **OPEN** — verified on cyrius
+6.7.18 (x86_64), 2026-11-16. The repro exits 1.
 **Placement:** unpinned — 6.x-line backlog.
 **Discovered:** 2026-11-16, by rasayan's Rust → Cyrius port: part 3a's probe 8 included `lib/sakshi.cyr`, which
 rasayan's `[deps] stdlib` did not list, and it built (`rasayan/docs/development/port-parity.md` §3, probes 8 and 10);
@@ -10,6 +11,16 @@ part 3b's probes 7 and 10 compile sandhi and its TLS stack the same way.
 6.6.4), and `deps --locked` / `--verify` report lib/ and the lock exact while the build compiles a module neither
 covers. A change of toolchain changes that module unseen.
 **Affects:** cycc / cyrius 6.7.18 (include resolution; `cyrius deps --locked`, `--verify`, `build -v`).
+
+## How it was closed
+
+The build now names a stdlib file that an `include` reaches and the manifest does not list, as a `hint:` line on every
+`cyrius build` and `cyrius test`. The reproducer was run again for 2.1.0: it exits 1 on 6.7.18 and, with the pin in the
+manifest it writes raised, 0 on 6.7.24. The module is still not vendored and has no lock row, by cyrius's decision: the
+hint says so instead. rasayan sees it for one file, `tests/ai.tcyr`, which includes sandhi. That stays, because `[test] stdlib` would put sandhi and its TLS
+stack into every test program ([architecture note
+001](../../../architecture/001-the-static-data-advisory-and-sandhi.md)). rasayan 2.1.0 is the first release on a
+toolchain with the fix.
 
 ## Summary
 

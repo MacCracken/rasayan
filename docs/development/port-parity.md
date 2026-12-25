@@ -515,7 +515,7 @@ buffer has a bound the caller can size from the input: labels exactly one per re
 sites and domain hits at most a fixed number per residue. A refilled vec also allocates nothing in the steady state,
 but `vec_push` **aborts the process** when an allocation fails or the capacity overflows (`_vec_abort`), which
 CLAUDE.md forbids in library code; `vec_push_a` returns −1 on a failed allocation but still aborts on a capacity
-overflow. A fresh vec or record per call leaks for the life of the process.
+overflow (−1 there too since cyrius 6.7.21). A fresh vec or record per call leaks for the life of the process.
 
 ### Probe 4: the implicit NAD+/NADH solves (`p4_solver.cyr`; Rust side `scripts/oracle/src/bin/probe_solver/`)
 
@@ -1628,10 +1628,11 @@ corrected row.
 | four targets (`scripts/gates.sh`, 1,008 s under a load of about 20, every step green) | the same summary on x86_64 ELF, `--bounds`, PE and aarch64: 116,031 ok, 235 accepted (ADR 3: 154), 0 failed; coverage 284 of 284 public fns executed |
 
 **The Cyrius forms.** The producer probe is a frame copy of the network (`var probe: RyMetabolicNetwork = *p`, probe
-2), so the step allocates nothing. The production's fluxes reach the tick by struct assignment and the tick is zeroed
-by a word loop: the stdlib's `memcpy` and `memset` move a byte at a time, and with them the 392 bytes of nested fluxes
-and the 496-byte flux `tick` returns cost more than the network's two solves (a 496-byte copy 1.9 µs by `memcpy`, 65
-ns by assignment). The count out-pointer `st` is an `*i64`, so the end-of-step solve's half is `st + 2`.
+2), so the step allocates nothing. The production's fluxes reach the tick by struct assignment and the tick was zeroed
+by a word loop until 2.1.0: the stdlib's `memcpy` and `memset` moved a byte at a time before cyrius 6.7.19, and with
+them the 392 bytes of nested fluxes and the 496-byte flux `tick` returns cost more than the network's two solves (a
+496-byte copy 1.9 µs by `memcpy`, 65 ns by assignment). The count out-pointer `st` is an `*i64`, so the end-of-step
+solve's half is `st + 2`.
 
 **Benchmarks** (`docs/benchmarks-rust-v-cyrius.md`): network_tick 1.02 → ≈ 4.8 µs, network_tick_1s 55.8 → ≈ 250
 µs, provisional (measured at a load of about 20, scaled by the reference rows); re-measured at part 3 (§8c).
@@ -2016,3 +2017,18 @@ model list read 3.4 µs.
 | benchmarks | 48 of 48 Rust benchmarks with their Cyrius twins; the summary in `docs/benchmarks-rust-v-cyrius.md` |
 | surface parity | 0 missing over every module |
 | four targets (`scripts/gates.sh`, 538 s) | the same summary on x86_64 ELF, `--bounds`, PE and aarch64: 124,970 ok, 81 accepted (ADR 3: 0), 0 failed; coverage 492 of 492 public fns executed; the four bundles current |
+
+## 13. 2.1.0: cyrius 6.7.24 and the stdlib's functions (2026-12-24)
+
+**What changed underneath.** `exp`, `exp_m1`, `ln` and `pow` are ganita 1.5.1's `ganita_f64_*_cr`, the f64 text is the
+stdlib's `lib/float_text.cyr`, `f64::max` / `min` / `clamp` and the saturating `as u32` are the stdlib's, and the JSON
+tree is bayan 1.11.7's. The sections above keep the names and versions of their time. No golden file changed.
+
+| Check | Result |
+|---|---|
+| the golden corpus | 124,988 ok, 63 accepted, 0 failed, the same summary on x86_64 ELF, `--bounds`, PE and aarch64 (`scripts/gates.sh`, 820 s; 2.0.1: 124,970 ok, 81 accepted). The 18 rows that moved are JSON readers' (ADR 0004): bayan reads them as serde_json does now |
+| the accepted rows left | 61 logging rows, the `RASAYAN_LOG` forms the port refuses (ADR 0002 row 8), and 2 reader rows (ADR 0004): a member serde skips that holds a lone surrogate, and one that holds a string that is not UTF-8 |
+| the correctly rounded functions | `cr_verify.py`: 5,314,811 arguments on each of ELF, aarch64 and PE against MPFR, 0 mismatches; `tests/rounding.tcyr` keeps 57 of the hardest |
+| probe 11 | the stdlib's serde_json and Display forms equal serde_json's and Rust's text on every double of its sweep |
+| probe 6 | the same requests on bote 3.9.0's core: the same differences from Rust's bote as on 3.8.15 (ADR 0002) |
+| coverage | 492 of 492 public functions executed |

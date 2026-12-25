@@ -7,9 +7,7 @@
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 include "src/integrate.cyr"
@@ -77,7 +75,7 @@ fn validation() {
     ry_nuclear_receptor_state_default(&s);
     ry_nuclear_receptor_config_default(&c);
     assert(ns_ok(&s) == 1 && nc_ok(&c) == 1, "the defaults validate");
-    var nan: f64 = _ry_nan();
+    var nan: f64 = F64_NAN;
     c.binding_km = 0.0;
     var bad1 = nc_ok(&c);
     ry_nuclear_receptor_config_default(&c);
@@ -140,7 +138,7 @@ fn conservation() {
         if (r == 3) { dt = 100.0; }
         ry_nuclear_receptor_state_default(&s);
         var q: f64 = 36000.0 / dt;
-        var steps = _ry_f64_to_u32(q);
+        var steps = f64_to_u32_sat(q);
         var ok = 1;
         var k = 0;
         while (k < steps) {
@@ -191,8 +189,8 @@ fn hardening() {
     ry_nuclear_receptor_config_default(&c);
     ry_nuclear_receptor_state_default(&d);
     ry_nuclear_receptor_flux_default(&zero);
-    var inf: f64 = _RY_INF;
-    var nan: f64 = _ry_nan();
+    var inf: f64 = F64_INFINITY;
+    var nan: f64 = F64_NAN;
     var k = 0;
     while (k < 4) {
         var dt: f64 = 0.0;

@@ -3,8 +3,7 @@
 # Port plan §4 step 7, adapted from ushma's tests/parity.tcyr (kimiya's, itself tanmatra's). Format and comparison
 # rules: scripts/oracle/README.md. The module list is tests/golden/modules.txt. Every golden value is the accurate
 # one (ADR 0005: binary64 with correctly rounded primitives, MPFR). The replay
-# machinery is tests/parity_core.cyr and tests/ulp.cyr; this file holds the dispatchers. The math rows run on
-# src/mathx.cyr (the correctly rounded primitives and the Rust-semantics helpers).
+# machinery is tests/parity_core.cyr and tests/ulp.cyr; this file holds the dispatchers.
 #
 # Every row of every module is one of:
 # - ok: every output matched within its class (A bit-identical, NaN matching any NaN; B <= 2 ulp; C 0 ulp against
@@ -28,10 +27,10 @@
 #   src/*_data.cyr columns. A row of a lookup over a table (`protein::lookup`, `enzyme::lookup_enzyme`,
 #   `alignment::substitution_score`) applies the Rust function's rule to the generated data here, so every cell is
 #   compared through the source's rule; at M2 and M3 those rows move to the ported `ry_*` functions;
-# - `math` rows: classes A and B on the builtins (abs, ceil, sqrt), src/mathx.cyr's Rust-semantics helpers and
-#   _ry_clamp and _ry_f64_to_u32 (in src/mathx.cyr since M1); class C (powf, exp, ln, exp_m1) on src/mathx.cyr's
-#   correctly rounded primitives, at 0 ulp against the accurate value (ADR 0003, 0005). The stdlib's counterparts stay
-#   as ungated shadow lines;
+# - `math` rows: classes A and B on the builtins (abs, ceil, sqrt), the stdlib's Rust-semantics functions (f64_max,
+#   f64_min, f64_clamp, f64_to_u32_sat) and src/mathx.cyr's helpers (_ry_is_finite, _ry_is_nan, _ry_powi); class C
+#   (powf, exp, ln, exp_m1) on ganita's correctly rounded `ganita_f64_<f>_cr`, at 0 ulp against the accurate value (ADR
+#   0003, 0005). The stdlib's uncorrected counterparts stay as ungated shadow lines;
 # - `guard` rows (M1): src/guard.cyr's validators (the error code, by Rust variant name, through src/error.cyr) and
 #   sanitizers, class A;
 # - `integrate` rows (M1): src/integrate.cyr, class B on the series branch and class C on the exp_m1 branch, at 0 ulp
@@ -40,14 +39,13 @@
 #   (src/logging.cyr's ry_log_level_of), class A; a form the port refuses takes the default, and where Rust's level
 #   differs the row is accepted under ADR 0002 row 8;
 # - `json` rows (M1 part 3a): serde_json's text for every scalar kind (src/json.cyr's writers) and Rust's Display of
-#   an f64 (src/fmtf.cyr's `_ry_fmt_f64_display`), class A, byte for byte; (part 3b) serde_json's decision on each
-#   document for each scalar kind and an all-f64 struct (src/json.cyr's readers), the value correctly rounded; a row
-#   that fails where bayan refuses or misreads for a filed reason is accepted under ADR 0004.
+#   an f64 (`fmt_float_display`), class A, byte for byte; (part 3b) serde_json's decision on each document for each
+#   scalar kind and an all-f64 struct (src/json.cyr's readers), the value correctly rounded; a row that fails because
+#   bayan refuses a lone surrogate escape or a string that is not UTF-8 is accepted under ADR 0004.
 
 include "tests/ulp.cyr"
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
 include "src/protein_data.cyr"
 include "src/alignment_data.cyr"
@@ -62,7 +60,6 @@ include "src/etc_data.cyr"
 include "src/beta_oxidation_data.cyr"
 include "src/amino_catabolism_data.cyr"
 include "src/ai_data.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 include "src/integrate.cyr"
@@ -120,9 +117,6 @@ include "tests/parity_core.cyr"
 # The JSON rows' builder (reset per row) and arena (reset per document), made on first use.
 var _par_jsb = 0;
 
-# 1 when the current reader row met one of bayan's filed gaps (ADR 0004): set by each reader row (_par_json_read, the
-# enzyme and membrane serde rows) for _par_accepted.
-var _par_json_gap = 0;
 var _par_jarena = 0;
 
 # The Rust variant name of an error code (src/error.cyr).
@@ -1162,7 +1156,6 @@ fn _par_enzyme_json(fp, fl): i64 {
     if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
     if (_par_eq(fp, fl, "serde_json::from_slice<KineticFit>") == 1) {
         if (doc == 0) { return 0 - 1; }
-        _par_json_gap = _par_has_neg_zero_int(doc, load64(&lw));
         reset_via(_par_jarena);
         var k: RyKineticFit;
         var t4, v4 = ry_kinetic_fit_from_json_a(_par_jarena, doc, load64(&lw), &k);
@@ -1175,7 +1168,6 @@ fn _par_enzyme_json(fp, fl): i64 {
     }
     if (_par_eq(fp, fl, "serde_json::from_slice<EnzymeParams>") == 1) {
         if (doc == 0) { return 0 - 1; }
-        _par_json_gap = _par_has_neg_zero_int(doc, load64(&lw));
         reset_via(_par_jarena);
         var q: RyEnzymeParams;
         var t5, v5 = ry_enzyme_params_from_json_a(_par_jarena, doc, load64(&lw), &q);
@@ -1332,7 +1324,6 @@ fn _par_membrane_json(fp, fl): i64 {
     if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
     if (_par_eq(fp, fl, "serde_json::from_slice<IonicState>") == 1) {
         if (doc == 0) { return 0 - 1; }
-        _par_json_gap = _par_has_neg_zero_int(doc, load64(&lw));
         reset_via(_par_jarena);
         var t3, v3 = ry_ionic_state_from_json_a(_par_jarena, doc, load64(&lw), &ions);
         if (is_err_result(t3) == 1) {
@@ -1344,7 +1335,6 @@ fn _par_membrane_json(fp, fl): i64 {
     }
     if (_par_eq(fp, fl, "serde_json::from_slice<MembranePermeability>") == 1) {
         if (doc == 0) { return 0 - 1; }
-        _par_json_gap = _par_has_neg_zero_int(doc, load64(&lw));
         reset_via(_par_jarena);
         var t4, v4 = ry_membrane_permeability_from_json_a(_par_jarena, doc, load64(&lw), &perm);
         if (is_err_result(t4) == 1) {
@@ -1468,7 +1458,6 @@ fn _par_signal_json(fp, fl): i64 {
         var doc = _par_in_bytes(0, &lw);
         if (doc == 0) { return 0 - 1; }
         if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
-        _par_json_gap = _par_has_neg_zero_int(doc, load64(&lw));
         reset_via(_par_jarena);
         var t2, v2 = ry_second_messenger_from_json_a(_par_jarena, doc, load64(&lw), &sm);
         if (is_err_result(t2) == 1) {
@@ -1593,7 +1582,6 @@ fn _par_metabolism_json(fp, fl): i64 {
         var doc = _par_in_bytes(0, &lw);
         if (doc == 0) { return 0 - 1; }
         if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
-        _par_json_gap = _par_has_neg_zero_int(doc, load64(&lw));
         reset_via(_par_jarena);
         var t2, v2 = ry_metabolic_state_from_json_a(_par_jarena, doc, load64(&lw), &m);
         if (is_err_result(t2) == 1) {
@@ -1774,7 +1762,6 @@ fn _par_energy_json(fp, fl): i64 {
         var doc = _par_in_bytes(0, &lw);
         if (doc == 0) { return 0 - 1; }
         if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
-        _par_json_gap = _par_has_neg_zero_int(doc, load64(&lw));
         reset_via(_par_jarena);
         var t2, v2 = ry_bioenergy_state_from_json_a(_par_jarena, doc, load64(&lw), &b);
         if (is_err_result(t2) == 1) {
@@ -1957,35 +1944,19 @@ fn _par_json_char(fp, fl): i64 {
 # The reader rows accepted under ADR 0004, for the module's summary line.
 var _par_json_acc = 0;
 
-# 1 when the document [p, p + n) holds the integer token `-0` (bayan reads it as +0: its filed issue), else 0.
+# 1 when bayan refuses the current reader row's document (input 0) for one of the two things in the corpus that
+# serde_json reads past in a member the type ignores (ADR 0004): a lone surrogate escape, a string that is not UTF-8.
 #must_use
-fn _par_has_neg_zero_int(p, n): i64 {
-    var i = 0;
-    while (i + 1 < n) {
-        if (load8(p + i) == 45 && load8(p + i + 1) == 48) {
-            var prev = 32;
-            if (i > 0) { prev = load8(p + i - 1); }
-            var next = 32;
-            if (i + 2 < n) { next = load8(p + i + 2); }
-            var numeric_prev = (prev >= 48 && prev <= 57) || prev == 101 || prev == 69 || prev == 46;
-            var continues = (next >= 48 && next <= 57) || next == 46 || next == 101 || next == 69;
-            if (numeric_prev == 0 && continues == 0) { return 1; }
-        }
-        i = i + 1;
-    }
-    return 0;
-}
-
-# 1 when bayan's last parse error is one of its filed gaps against serde_json: a repeated key, an integer past i64,
-# nesting past 128, a lone surrogate escape.
-#must_use
-fn _par_bayan_gap(): i64 {
-    var m = bayan_json_last_error();
-    if (strstr(m, "duplicate key") >= 0) { return 1; }
-    if (strstr(m, "out of range for i64") >= 0) { return 1; }
-    if (strstr(m, "nesting too deep") >= 0) { return 1; }
-    if (strstr(m, "surrogate") >= 0) { return 1; }
-    return 0;
+fn _par_json_gap(): i64 {
+    var lw[8];
+    var p = _par_in_bytes(0, &lw);
+    if (p == 0) { return 0; }
+    if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
+    reset_via(_par_jarena);
+    var ps[_JP_STATE_SIZE];
+    if (_ry_jr_parse_ps(_par_jarena, &ps, p, load64(&lw)) != 0) { return 0; }
+    var m = load64(&ps + 24);
+    return strstr(m, "surrogate") >= 0 || strstr(m, "invalid UTF-8") >= 0;
 }
 
 # The reader rows: `serde_json::from_slice<T>` on the document (input 0's bytes): the value, or E:Deserialize.
@@ -1997,10 +1968,8 @@ fn _par_json_read(fp, fl): i64 {
     var p = _par_in_bytes(0, &lw);
     if (p == 0) { return 0 - 1; }
     var n = load64(&lw);
-    _par_json_gap = _par_has_neg_zero_int(p, n);
     var v = _ry_jr_parse(a, p, n);
     if (v == 0) {
-        if (_par_bayan_gap() == 1) { _par_json_gap = 1; }
         _par_got_err(RY_ERR_DESERIALIZE);
         return 1;
     }
@@ -2024,7 +1993,7 @@ fn _par_json_read(fp, fl): i64 {
         ok = _ry_jr_int(v, 0, 4294967295, &w);
         if (ok == 1) { _par_got_i(load64(&w)); }
     } elif (_par_eq(fp, fl, "serde_json::from_slice<usize>") == 1) {
-        ok = _ry_jr_int(v, 0, 0x7FFFFFFFFFFFFFFF, &w);
+        ok = _ry_jr_u64(v, &w);
         if (ok == 1) { _par_got_i(load64(&w)); }
     } elif (_par_eq(fp, fl, "serde_json::from_slice<i32>") == 1) {
         ok = _ry_jr_int(v, 0 - 2147483648, 2147483647, &w);
@@ -2066,7 +2035,7 @@ fn _par_json(fp, fl): i64 {
         rc = _ry_jw_f64(a, sb, x);
     } elif (_par_eq(fp, fl, "f64::fmt") == 1 && k0 == 102) {
         var y: f64 = _par_in(0);
-        _ry_fmt_f64_display(sb, y);
+        fmt_float_display(sb, y);
         rc = 0;
     } elif (_par_eq(fp, fl, "serde_json::to_string<String>") == 1 || _par_json_char(fp, fl) == 1) {
         var lw[8];
@@ -2106,13 +2075,12 @@ fn _par_json(fp, fl): i64 {
 
 # ── math ────────────────────────────────────────────────────────────────────────────
 # `f64::` rows: the port's counterpart of each Rust std method rasayan calls (port plan §7.1, port-parity.md §0, §2d).
-# - Class A: abs and ceil (builtins); min, max, is_finite, is_nan (src/mathx.cyr), clamp and the `as u32` cast
-#   (src/mathx.cyr since M1): Rust's semantics where the stdlib's differ.
+# - Class A: abs and ceil (builtins); max, min, clamp and the `as u32` cast (the stdlib's, which are Rust's since cyrius
+#   6.7.21); is_finite and is_nan (src/mathx.cyr).
 # - Class B: sqrt (builtin, correctly rounded); powi (`_ry_powi`, src/mathx.cyr, `__powidf2`'s order).
-# - Class C (ADR 0003): exp, exp_m1, ln and powf (the `10_f64.powf(x)` rows included: the oracle calls glibc's pow
-#   there) on src/mathx.cyr's correctly rounded `_ry_cr_*`, compared at 0 ulp against the corrected oracle
-#   (tests/golden/math.cr.tsv): a row glibc misrounds passes as "accepted (ADR 3)", and one that matches glibc's
-#   misrounding instead fails.
+# - Class C (ADR 0003, 0005): exp, exp_m1, ln and powf (the `10_f64.powf(x)` rows included: Rust calls pow there) on
+#   ganita's correctly rounded `ganita_f64_<f>_cr`, compared at 0 ulp against the golden value, which is the correctly
+#   rounded one: a result that repeats one of glibc's misroundings fails.
 fn _par_math(fp, fl): i64 {
     var x: f64 = _par_in(0);
     if (_par_eq(fp, fl, "f64::abs") == 1) { var r: f64 = f64_abs(x); _par_got_f(r); return 1; }
@@ -2120,10 +2088,10 @@ fn _par_math(fp, fl): i64 {
     if (_par_eq(fp, fl, "f64::sqrt") == 1) { var r: f64 = f64_sqrt(x); _par_got_f(r); return 1; }
     if (_par_eq(fp, fl, "f64::is_finite") == 1) { _par_got_i(_ry_is_finite(x)); return 1; }
     if (_par_eq(fp, fl, "f64::is_nan") == 1) { _par_got_i(_ry_is_nan(x)); return 1; }
-    if (_par_eq(fp, fl, "f64::as_u32") == 1) { _par_got_i(_ry_f64_to_u32(x)); return 1; }
-    if (_par_eq(fp, fl, "f64::exp") == 1) { var r: f64 = _ry_cr_exp(x); _par_got_f(r); return 1; }
-    if (_par_eq(fp, fl, "f64::ln") == 1) { var r: f64 = _ry_cr_ln(x); _par_got_f(r); return 1; }
-    if (_par_eq(fp, fl, "f64::exp_m1") == 1) { var r: f64 = _ry_cr_expm1(x); _par_got_f(r); return 1; }
+    if (_par_eq(fp, fl, "f64::as_u32") == 1) { _par_got_i(f64_to_u32_sat(x)); return 1; }
+    if (_par_eq(fp, fl, "f64::exp") == 1) { var r: f64 = ganita_f64_exp_cr(x); _par_got_f(r); return 1; }
+    if (_par_eq(fp, fl, "f64::ln") == 1) { var r: f64 = ganita_f64_ln_cr(x); _par_got_f(r); return 1; }
+    if (_par_eq(fp, fl, "f64::exp_m1") == 1) { var r: f64 = ganita_f64_expm1_cr(x); _par_got_f(r); return 1; }
     if (_par_in_n < 2) { return 0; }
     if (_par_eq(fp, fl, "f64::powi") == 1) {
         if (load64(_par_in_k + 8) != 105) { return 0 - 1; }
@@ -2132,12 +2100,12 @@ fn _par_math(fp, fl): i64 {
         return 1;
     }
     var y: f64 = _par_in(1);
-    if (_par_eq(fp, fl, "f64::max") == 1) { var r: f64 = _ry_max(x, y); _par_got_f(r); return 1; }
-    if (_par_eq(fp, fl, "f64::min") == 1) { var r: f64 = _ry_min(x, y); _par_got_f(r); return 1; }
-    if (_par_eq(fp, fl, "f64::powf") == 1) { var r: f64 = _ry_cr_pow(x, y); _par_got_f(r); return 1; }
+    if (_par_eq(fp, fl, "f64::max") == 1) { var r: f64 = f64_max(x, y); _par_got_f(r); return 1; }
+    if (_par_eq(fp, fl, "f64::min") == 1) { var r: f64 = f64_min(x, y); _par_got_f(r); return 1; }
+    if (_par_eq(fp, fl, "f64::powf") == 1) { var r: f64 = ganita_f64_pow_cr(x, y); _par_got_f(r); return 1; }
     if (_par_eq(fp, fl, "f64::clamp") == 1 && _par_in_n == 3) {
         var hi: f64 = _par_in(2);
-        var r: f64 = _ry_clamp(x, y, hi);
+        var r: f64 = f64_clamp(x, y, hi);
         _par_got_f(r);
         return 1;
     }
@@ -2577,7 +2545,6 @@ fn _par_glycolysis_json(fp, fl): i64 {
     if (doc == 0) { return 0 - 1; }
     var n = load64(&lw);
     if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
-    _par_json_gap = _par_has_neg_zero_int(doc, n);
     reset_via(_par_jarena);
     if (kind == 1) {
         var t4, v4 = ry_glycolysis_state_from_json_a(_par_jarena, doc, n, &s);
@@ -2715,7 +2682,7 @@ fn _par_tca_coupled(): i64 {
         var pyr: f64 = g.pyruvate;
         ry_tca_state_tick(&t, &tc, pyr, atp, adp, nad, dt, &tf);
         var left: f64 = g.pyruvate - tf.pyruvate_consumed;
-        var kept: f64 = _ry_max(left, 0.0);
+        var kept: f64 = f64_max(left, 0.0);
         g.pyruvate = kept;
         nadh = nadh + (gf.nadh_produced + tf.nadh_produced);
         made = made + (gf.net_atp + tf.gtp_produced);
@@ -2840,7 +2807,6 @@ fn _par_tca_json(fp, fl): i64 {
     if (doc == 0) { return 0 - 1; }
     var n = load64(&lw);
     if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
-    _par_json_gap = _par_has_neg_zero_int(doc, n);
     reset_via(_par_jarena);
     if (kind == 1) {
         var t4, v4 = ry_tca_state_from_json_a(_par_jarena, doc, n, &s);
@@ -2986,7 +2952,7 @@ fn _par_etc_pipeline(): i64 {
         var pyr: f64 = g.pyruvate;
         ry_tca_state_tick(&t, &tc, pyr, atp, adp, nad, dt, &tf);
         var left: f64 = g.pyruvate - tf.pyruvate_consumed;
-        var kept: f64 = _ry_max(left, 0.0);
+        var kept: f64 = f64_max(left, 0.0);
         g.pyruvate = kept;
         var nadh_pool: f64 = gf.nadh_produced + tf.nadh_produced;
         var fadh2: f64 = tf.fadh2_produced;
@@ -3137,7 +3103,6 @@ fn _par_etc_json(fp, fl): i64 {
     if (doc == 0) { return 0 - 1; }
     var n = load64(&lw);
     if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
-    _par_json_gap = _par_has_neg_zero_int(doc, n);
     reset_via(_par_jarena);
     if (kind == 1) {
         var t4, v4 = ry_etc_state_from_json_a(_par_jarena, doc, n, &s);
@@ -3392,7 +3357,6 @@ fn _par_box_json(fp, fl): i64 {
     if (doc == 0) { return 0 - 1; }
     var n = load64(&lw);
     if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
-    _par_json_gap = _par_has_neg_zero_int(doc, n);
     reset_via(_par_jarena);
     if (kind == 1) {
         var t4, v4 = ry_beta_ox_state_from_json_a(_par_jarena, doc, n, &s);
@@ -3660,7 +3624,6 @@ fn _par_amino_json(fp, fl): i64 {
     if (doc == 0) { return 0 - 1; }
     var n = load64(&lw);
     if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
-    _par_json_gap = _par_has_neg_zero_int(doc, n);
     reset_via(_par_jarena);
     if (kind == 1) {
         var t5, v5 = ry_carbon_skeleton_output_from_json_a(_par_jarena, doc, n, &r);
@@ -4110,7 +4073,6 @@ fn _par_pathway_json(fp, fl): i64 {
     if (doc == 0) { return 0 - 1; }
     var len = load64(&lw);
     if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
-    _par_json_gap = _par_has_neg_zero_int(doc, len);
     reset_via(_par_jarena);
     var rt = 0;
     var rv = 0;
@@ -4322,7 +4284,6 @@ fn _par_mapk_json(fp, fl): i64 {
     if (doc == 0) { return 0 - 1; }
     var len = load64(&lw);
     if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
-    _par_json_gap = _par_has_neg_zero_int(doc, len);
     reset_via(_par_jarena);
     var rt = 0;
     var rv = 0;
@@ -4489,7 +4450,6 @@ fn _par_pi3k_json(fp, fl): i64 {
     if (doc == 0) { return 0 - 1; }
     var len = load64(&lw);
     if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
-    _par_json_gap = _par_has_neg_zero_int(doc, len);
     reset_via(_par_jarena);
     var rt = 0;
     var rv = 0;
@@ -4657,7 +4617,6 @@ fn _par_jak_stat_json(fp, fl): i64 {
     if (doc == 0) { return 0 - 1; }
     var len = load64(&lw);
     if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
-    _par_json_gap = _par_has_neg_zero_int(doc, len);
     reset_via(_par_jarena);
     var rt = 0;
     var rv = 0;
@@ -4848,7 +4807,6 @@ fn _par_calcium_json(fp, fl): i64 {
     if (doc == 0) { return 0 - 1; }
     var len = load64(&lw);
     if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
-    _par_json_gap = _par_has_neg_zero_int(doc, len);
     reset_via(_par_jarena);
     var rt = 0;
     var rv = 0;
@@ -5042,7 +5000,6 @@ fn _par_receptor_json(fp, fl): i64 {
     if (doc == 0) { return 0 - 1; }
     var len = load64(&lw);
     if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
-    _par_json_gap = _par_has_neg_zero_int(doc, len);
     reset_via(_par_jarena);
     var rt = 0;
     var rv = 0;
@@ -5217,7 +5174,6 @@ fn _par_nuclear_receptor_json(fp, fl): i64 {
     if (doc == 0) { return 0 - 1; }
     var len = load64(&lw);
     if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
-    _par_json_gap = _par_has_neg_zero_int(doc, len);
     reset_via(_par_jarena);
     var rt = 0;
     var rv = 0;
@@ -5410,7 +5366,6 @@ fn _par_signaling_json(fp, fl): i64 {
     if (doc == 0) { return 0 - 1; }
     var len = load64(&lw);
     if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
-    _par_json_gap = _par_has_neg_zero_int(doc, len);
     reset_via(_par_jarena);
     var rt = 0;
     var rv = 0;
@@ -5622,7 +5577,6 @@ fn _par_neurotransmitter_json(fp, fl): i64 {
     if (doc == 0) { return 0 - 1; }
     var len = load64(&lw);
     if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
-    _par_json_gap = _par_has_neg_zero_int(doc, len);
     reset_via(_par_jarena);
     var rt = 0;
     var rv = 0;
@@ -5851,7 +5805,6 @@ fn _par_hormonal_json(fp, fl): i64 {
     if (doc == 0) { return 0 - 1; }
     var len = load64(&lw);
     if (_par_jarena == 0) { _par_jarena = arena_allocator_growable(65536); }
-    _par_json_gap = _par_has_neg_zero_int(doc, len);
     reset_via(_par_jarena);
     var rt = 0;
     var rv = 0;
@@ -6093,14 +6046,13 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     return 0;
 }
 
-# Shadow comparisons, never gated: the same golden rows through the stdlib candidates the port's functions replace,
-# against the same reference (the corrected oracle where it has the row). A shadow line's name is not its row's
-# function, so it has no class-C bound and its class-C rows stay measured (they are not counted in the summary):
+# Shadow comparisons, never gated: the same golden rows through the stdlib candidates the port does not use,
+# against the same golden values. A shadow line's name is not its row's function, so it has no class-C bound and its
+# class-C rows stay measured (they are not counted in the summary):
 # - exp / ln: the builtins (x87 on x86_64, the polyfills on aarch64) and the polyfills (the same bits on every
-#   target); powf as ganita's pow; exp_m1 as ganita's private `_gn_expm1` (the stdlib's only expm1; ganita is a
-#   test-only stdlib dependency for these): the stdlib baseline of port-parity.md §2c, beside ADR 0003's primitives;
-# - the stdlib's f64_max / f64_min / f64_clamp and f64_to that the port's helpers stand in for, to show where their
-#   semantics differ from Rust's (port-parity.md §0.1, §0.6).
+#   target); powf as ganita's pow; exp_m1 as ganita's private `_gn_expm1` (its uncorrected expm1): the stdlib baseline
+#   of port-parity.md §2c, beside ADR 0003's correctly rounded ones;
+# - f64_to beside f64_to_u32_sat, to show where the plain cast differs from Rust's `as u32` (port-parity.md §0.6).
 fn _par_shadows(mp, ml, fp, fl, cls) {
     if (_par_eq(mp, ml, "math") != 1) { return 0; }
     var x: f64 = _par_in(0);
@@ -6148,34 +6100,12 @@ fn _par_shadows(mp, ml, fp, fl, cls) {
         _par_shadow_record("f64::powf ~ ganita_f64_pow", cls);
         return 0;
     }
-    if (_par_eq(fp, fl, "f64::max") == 1) {
-        _par_got_n = 0;
-        var r: f64 = f64_max(x, y);
-        _par_got_f(r);
-        _par_shadow_record("f64::max ~ f64_max", cls);
-        return 0;
-    }
-    if (_par_eq(fp, fl, "f64::min") == 1) {
-        _par_got_n = 0;
-        var r: f64 = f64_min(x, y);
-        _par_got_f(r);
-        _par_shadow_record("f64::min ~ f64_min", cls);
-        return 0;
-    }
-    if (_par_eq(fp, fl, "f64::clamp") == 1 && _par_in_n == 3) {
-        _par_got_n = 0;
-        var hi: f64 = _par_in(2);
-        var r: f64 = f64_clamp(x, y, hi);
-        _par_got_f(r);
-        _par_shadow_record("f64::clamp ~ f64_clamp", cls);
-        return 0;
-    }
     return 0;
 }
 
 # The class-C bound for a function, in ulps; -1 when none is set (the rows are measured). Under ADR 0003 every
-# class-C function runs on its correctly rounded primitive (src/mathx.cyr) and is compared at 0 ulp against the
-# corrected oracle. A shadow line (`fn ~ candidate`) is no function here, so it stays measured, never gated.
+# class-C function runs on its correctly rounded primitive (ganita's) and is compared at 0 ulp against the
+# accurate value (ADR 0005). A shadow line (`fn ~ candidate`) is no function here, so it stays measured, never gated.
 #must_use
 fn _par_c_bound(fp, fl): i64 {
     if (_par_eq(fp, fl, "f64::exp") == 1) { return 0; }
@@ -6228,7 +6158,7 @@ fn _par_c_bound(fp, fl): i64 {
 # where Rust reads it as a directive the port doesn't carry.
 #must_use
 fn _par_accepted(fp, fl, ip, il): i64 {
-    if (_par_json_gap == 1 && fl > 22 && memeq(fp, "serde_json::from_slice", 22) == 1) {
+    if (fl > 22 && memeq(fp, "serde_json::from_slice", 22) == 1 && _par_json_gap() == 1) {
         _par_json_acc = _par_json_acc + 1;
         return 4;
     }
@@ -6256,9 +6186,9 @@ fn _par_accepted_bits(adr): i64 {
 # After the logging module: how many refused forms ADR 0002 row 8 accepts.
 fn _par_module_done(mp, ml) {
     if (_par_eq(mp, ml, "json") == 1) {
-        print("  ADR 0004 (bayan's filed gaps): ", 33);
+        print("  ADR 0004: ", 12);
         fmt_int(_par_json_acc);
-        println(" reader rows: a repeated or deep unread member, an integer past i64, a lone surrogate, an integer -0");
+        println(" reader rows: a lone surrogate escape or a non-UTF-8 string in a member the type ignores");
         return 0;
     }
     if (_par_eq(mp, ml, "logging") != 1) { return 0; }

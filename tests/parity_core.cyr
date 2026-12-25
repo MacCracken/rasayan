@@ -24,11 +24,12 @@
 # scripts/oracle/README.md.
 #
 # The corrected oracle (ADR 0003): before a module is replayed, tests/golden/<module>.cr.tsv is loaded when it
-# exists. A golden row with a correction (matched by its exact fn and inputs text) is compared against the corrected
-# outputs, under its class and bound: a pass is *accepted (ADR 3)*. A row that fails that comparison but matches the
-# oracle's own (misrounded) outputs under the same rule is *glibc-matching*, and FAILS: the port's primitive is not
-# correctly rounded there. It is counted among the failures and also on its own (the diagnostic). A row that matches
-# neither fails. A correction that matches no golden row fails its module.
+# exists. None does since ADR 0005: the golden rows hold the correctly rounded values, and validate.py refuses such a
+# file. With one, a golden row with a correction (matched by its exact fn and inputs text) is compared against the
+# corrected outputs, under its class and bound: a pass is *accepted (ADR 3)*. A row that fails that comparison but
+# matches the oracle's own (misrounded) outputs under the same rule is *glibc-matching*, and FAILS: the port's primitive
+# is not correctly rounded there. It is counted among the failures and also on its own (the diagnostic). A row that
+# matches neither fails. A correction that matches no golden row fails its module.
 
 # ── tokens ──────────────────────────────────────────────────────────────────────────
 # Three token lists of up to _PAR_MAX tokens (kimiya's 8448): the row's inputs, its wanted outputs, and what the port
@@ -372,7 +373,7 @@ fn _par_hist(slot, d, zs) {
 
 # ── row comparison ──────────────────────────────────────────────────────────────────
 # Compares the got list with the wanted outputs under class `cls` ('A' 'B' 'C' 'D' 'T'; T, a trajectory script's end
-# state, compares bit for bit as A does, against the corrected oracle where `<module>.cr.tsv` lists the row).
+# state, compares bit for bit as A does).
 # Returns 1 ok, 0 failed, 2 measured (class C with no bound yet). Sets _par_outlier when a
 # float is more than 16 ulp off, or a NaN / infinity disagrees, and _par_row_ulp to the largest
 # ulp distance of the row's float outputs.
@@ -529,7 +530,7 @@ fn _par_report_fns() {
 }
 
 # ── the corrected oracle (ADR 0003) ─────────────────────────────────────────────────
-# tests/golden/<module>.cr.tsv (scripts/oracle/mpfr_ref.py --write; format: scripts/oracle/README.md):
+# tests/golden/<module>.cr.tsv (mpfr_ref.py wrote these until ADR 0005; none exists now):
 # fn <TAB> inputs <TAB> corrected outputs <TAB> note, one row per golden row whose outputs change when every primitive
 # result is correctly rounded. The fn and inputs fields are the golden row's, byte for byte: the key. The table holds
 # 8 words per row (fn, fn length, inputs, inputs length, outputs, outputs length, used, unused) and points into the

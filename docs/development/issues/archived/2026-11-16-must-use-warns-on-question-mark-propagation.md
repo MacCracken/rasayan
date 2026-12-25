@@ -1,6 +1,7 @@
-# `f()?;` on a `#must_use` function warns that the result is discarded, though `?` consumes it — open
+# `f()?;` on a `#must_use` function warns that the result is discarded, though `?` consumes it — RESOLVED
 
-**Status:** 🟡 **OPEN** — verified on cyrius 6.7.18 (x86_64), 2026-11-16. The repro exits 1.
+**Status:** ✅ **RESOLVED** in cyrius 6.7.20 (closed here with rasayan 2.1.0). Was 🟡 **OPEN** — verified on cyrius
+6.7.18 (x86_64), 2026-11-16. The repro exits 1.
 **Placement:** unpinned — 6.x-line backlog.
 **Discovered:** 2026-11-16, by rasayan's Rust → Cyrius port (M1 part 1, `src/guard.cyr`;
 `rasayan/docs/development/port-parity.md` §4a).
@@ -10,6 +11,11 @@ warning-free: the warning forces the propagation to be written out by hand, so t
 the value-form Result's own header documents (`f()?  # propagates BOTH halves (v6.5.74)`), cannot be used on any
 `#must_use` fallible function, which is every fallible function a library marks.
 **Affects:** cycc 6.7.18 (the #must_use check; every target).
+
+## How it was closed
+
+`f()?` counts as a use of the result. The reproducer was run again for 2.1.0: it exits 1 on 6.7.18 (one warning) and 0
+on 6.7.24 (none, and the propagation is right). rasayan 2.1.0 writes `?` where `src/` had spelled the propagation out.
 
 ## Summary
 

@@ -1,18 +1,18 @@
-"""Probe 6's comparison: what bote 3.8.15 answered (scripts/probes/p6_bote.cyr) against what the Rust oracle's
+"""Probe 6's comparison: what bote-core answered (scripts/probes/p6_bote.cyr) against what the Rust oracle's
 dispatcher answered (scripts/oracle/src/bin/probe_mcp.rs, rasayan 1.2.0 on Rust bote 0.92), request by request.
 
     python3 -I -B scripts/probes/p6_compare.py build/probe-mcp/rust.tsv build/probes/p6.tsv
 
 Class A where the port controls the bytes: every tools/call payload (the JSON text Rust's handler returned, which
 bote carries as the text of one text block) and the tool's inputSchema must be byte-identical, and the tools/list
-entry equal as a value apart from the annotations. Everything that differs because bote 3.8.15 is not bote 0.92 is
+entry equal as a value apart from the annotations. Everything that differs because the Cyrius bote is not bote 0.92 is
 listed by kind, and only the kinds port-parity.md §3 (probe 6) and ADR 0002 rows 11-13 record are allowed; any other
 difference fails the run (exit 1).
 """
 import json
 import sys
 
-# The protocol differences port-parity.md §3 records (bote 3.8.15 against Rust bote 0.92).
+# The protocol differences port-parity.md §3 records (the Cyrius bote against Rust bote 0.92).
 ALLOWED = {
     "list: annotations sent",          # ADR 0002 row 11
     "list: entry key order",            # row 11 (bote writes name, description, inputSchema, annotations)

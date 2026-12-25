@@ -121,14 +121,11 @@ fn ry_calcium_state_validate(p: *RyCalciumState): Result {
     var k = 0;
     while (k < 3) {
         var value: f64 = load64(w + 8 * k);
-        var t = 0;
-        var v = 0;
         if (k == 2) {
-            t, v = _ry_guard_fraction(name, value);
+            _ry_guard_fraction(name, value)?;
         } else {
-            t, v = _ry_guard_non_negative(name, value);
+            _ry_guard_non_negative(name, value)?;
         }
-        if (is_err_result(t) == 1) { return Err(v); }
         name = name + strlen(name) + 1;
         k = k + 1;
     }
@@ -155,14 +152,11 @@ fn ry_calcium_config_validate(p: *RyCalciumConfig): Result {
     var k = 0;
     while (k < 11) {
         var value: f64 = load64(w + 8 * k);
-        var t = 0;
-        var v = 0;
         if (k == 1 || k == 3 || k == 5 || k == 8) {
-            t, v = _ry_guard_positive(name, value);
+            _ry_guard_positive(name, value)?;
         } else {
-            t, v = _ry_guard_non_negative(name, value);
+            _ry_guard_non_negative(name, value)?;
         }
-        if (is_err_result(t) == 1) { return Err(v); }
         name = name + strlen(name) + 1;
         k = k + 1;
     }
@@ -178,7 +172,7 @@ fn ry_calcium_config_validate(p: *RyCalciumConfig): Result {
 fn _ry_calcium_cap_pair(a: f64, b: f64, pool: f64): (f64, f64) {
     var sum: f64 = a + b;
     if (sum > pool && sum > 0.0) {
-        var room: f64 = _ry_max(pool, 0.0);
+        var room: f64 = f64_max(pool, 0.0);
         var s: f64 = room / sum;
         var x: f64 = a * s;
         var y: f64 = b * s;
@@ -206,14 +200,14 @@ fn ry_calcium_state_tick(p: *RyCalciumState, c: *RyCalciumConfig, ip3_level: f64
     var q: f64 = dt / RY_CALCIUM_SUBSTEP_MAX_DT;
     var up: f64 = f64_ceil(q);
     var top: f64 = f64_from(RY_CALCIUM_MAX_SUBSTEPS);
-    var nc: f64 = _ry_clamp(up, 1.0, top);
-    var n = _ry_f64_to_u32(nc);
+    var nc: f64 = f64_clamp(up, 1.0, top);
+    var n = f64_to_u32_sat(nc);
     var nf: f64 = f64_from(n);
     var h: f64 = dt / nf;
     # IP3 is held for the tick; the gate's relaxation weight is capped at 1, a convex combination.
     var ip3_activation: f64 = ip3 / (c.ip3r_km_ip3 + ip3);
     var gw: f64 = c.ip3r_open_rate * h;
-    var gate_w: f64 = _ry_min(gw, 1.0);
+    var gate_w: f64 = f64_min(gw, 1.0);
     var released: f64 = 0.0;
     var pumped: f64 = 0.0;
     var extruded: f64 = 0.0;
@@ -226,7 +220,7 @@ fn ry_calcium_state_tick(p: *RyCalciumState, c: *RyCalciumConfig, ip3_level: f64
         var x: f64 = ca / c.ip3r_inactivation_threshold;
         var inactivation: f64 = 1.0 / (1.0 + x * x);
         var drive: f64 = ip3_activation * (1.0 + cicr) * inactivation;
-        var target_open: f64 = _ry_clamp(drive, 0.0, 1.0);
+        var target_open: f64 = f64_clamp(drive, 0.0, 1.0);
         var open: f64 = p.ip3r_open + (target_open - p.ip3r_open) * gate_w;
         p.ip3r_open = open;
         # ER → cytosol: release through open IP3R and the passive leak, capped at the ER content in cytosolic units.
@@ -241,7 +235,7 @@ fn ry_calcium_state_tick(p: *RyCalciumState, c: *RyCalciumConfig, ip3_level: f64
         # ER outflow.
         var to_cytosol: f64 = release + leak;
         var er_share: f64 = to_cytosol * _RY_CALCIUM_CYTOSOL_ER_VOLUME_RATIO;
-        var er_out: f64 = _ry_min(er_share, er);
+        var er_out: f64 = f64_min(er_share, er);
         var er_new: f64 = (er - er_out) + serca * _RY_CALCIUM_CYTOSOL_ER_VOLUME_RATIO;
         p.er_ca = er_new;
         var exchanged: f64 = (ca - serca) + to_cytosol;
@@ -250,7 +244,7 @@ fn ry_calcium_state_tick(p: *RyCalciumState, c: *RyCalciumConfig, ip3_level: f64
         var after_pm: f64 = _ry_integrate_produce_decay(exchanged, j_in, c.pmca_rate, h);
         # The exact extrusion is >= 0; max(0) absorbs rounding when PMCA is negligible.
         var moved: f64 = exchanged + j_in * h - after_pm;
-        var pmca: f64 = _ry_max(moved, 0.0);
+        var pmca: f64 = f64_max(moved, 0.0);
         p.cytoplasmic_ca = after_pm;
         released = released + release;
         pumped = pumped + serca;

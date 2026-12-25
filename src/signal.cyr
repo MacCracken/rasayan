@@ -3,8 +3,8 @@
 #
 # Every operation is in Rust's order: tests/golden/signal.tsv compares each function with the oracle's at ≤ 2 ulp
 # where only + − × ÷ run (class B, expected 0), at 0 ulp against the corrected oracle where dose_response calls `powf`
-# and a tick's relaxation `exp_m1` (class C, ADR 0003: `_ry_cr_pow`, `_ry_cr_expm1`), and bit for bit over the
-# trajectory scripts (class T: runs of up to 10⁴ steps at dt 0.001 … 5 s).
+# and a tick's relaxation `exp_m1` (class C, ADR 0003: `ganita_f64_pow_cr`, `ganita_f64_expm1_cr`), and bit for bit over
+# the trajectory scripts (class T: runs of up to 10⁴ steps at dt 0.001 … 5 s).
 #
 # The Cyrius forms (ADR 0002 rows 7, 10):
 # - SecondMessenger is a struct (RySecondMessenger); its methods take a pointer and update it in place:
@@ -76,8 +76,7 @@ fn ry_second_messenger_validate(p: *RySecondMessenger): Result {
     var k = 0;
     while (k < 3) {
         var value: f64 = load64(w + 8 * k);
-        var t, v = _ry_guard_fraction(name, value);
-        if (is_err_result(t) == 1) { return Err(v); }
+        _ry_guard_fraction(name, value)?;
         name = name + strlen(name) + 1;
         k = k + 1;
     }
@@ -110,8 +109,8 @@ fn ry_second_messenger_activate_gi(p: *RySecondMessenger, intensity: f64) {
     var i: f64 = _ry_guard_conc(intensity);
     var camp: f64 = _ry_guard_unit(before);
     var lowered: f64 = camp - i * RY_SIGNAL_ACTIVATION_GAIN;
-    var floor: f64 = _ry_min(RY_SIGNAL_CAMP_FLOOR, camp);
-    var r: f64 = _ry_max(lowered, floor);
+    var floor: f64 = f64_min(RY_SIGNAL_CAMP_FLOOR, camp);
+    var r: f64 = f64_max(lowered, floor);
     p.camp = r;
     return 0;
 }

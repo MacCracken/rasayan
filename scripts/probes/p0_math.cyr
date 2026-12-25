@@ -1,4 +1,4 @@
-# Probe 0 (port plan §4 step 4): how the Cyrius 6.7.18 stdlib and builtins behave on the cases
+# Probe 0 (port plan §4 step 4): how the Cyrius stdlib and builtins behave on the cases
 # where rasayan's Rust code relies on Rust 1.100's f64 semantics: min / max / clamp on NaN and
 # signed zeros, NaN comparisons, is_finite / is_nan as bit tests, powi's evaluation order, round
 # ties, f64 -> integer conversion, ceil, and signed zeros through + - * /. Rust's own results are

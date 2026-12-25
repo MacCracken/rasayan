@@ -1,5 +1,11 @@
 <!-- Draft addendum: appended to hoosh/docs/development/issues/2026-11-15-pramana-no-client-bundle-for-tool-calling.md -->
 
+**Status:** ✅ **RESOLVED** in hoosh 2.13.2 (closed here with rasayan 2.1.0).
+
+**How it was closed.** hoosh ships `dist/hoosh-client.cyr`: chat, the model list and the health check, with a bearer
+token, which covers the three calls below. rasayan does not use it. `src/ai.cyr` keeps the request bytes and the error
+results of the Rust client, which the golden rows pin, and the bundle writes its own.
+
 ## A fourth consumer: rasayan, without tools (2026-11-16, hoosh 2.12.3)
 
 rasayan 1.2.0's `ai` feature wraps the hoosh 1.3 crate's `HooshClient` (`BiochemClient`: `query`, `chat`, three prompt

@@ -7,9 +7,7 @@
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 include "src/integrate.cyr"
@@ -34,8 +32,8 @@ fn fb(b): f64 {
 
 # Rust's hardening `BAD` values: NaN (k 0), +inf, -inf, -1.
 fn bad(k): f64 {
-    if (k == 0) { return _ry_nan(); }
-    var inf: f64 = _RY_INF;
+    if (k == 0) { return F64_NAN; }
+    var inf: f64 = F64_INFINITY;
     if (k == 1) { return inf; }
     if (k == 2) { return -inf; }
     return -1.0;
@@ -141,7 +139,7 @@ fn binding_hardening() {
     assert(r == 1.0, "EC50 0: Emax");
     r = ry_dose_response(1.0, 1.0, -1.0, 2.0);
     assert(r == 0.0, "a negative EC50: 0");
-    var nan: f64 = _ry_nan();
+    var nan: f64 = F64_NAN;
     r = ry_dose_response(1.0, 1.0, 1.0, nan);
     assert(r == 0.0, "a NaN Hill coefficient: 0");
     var a: f64 = ry_dose_response(0.7, 3.0, 1.3, 2.8);
@@ -154,7 +152,7 @@ fn binding_hardening() {
     assert(near(ob, 0.5, 0.000000000001), "1e300 at Kd 1e300: 0.5");
     var o0: f64 = ry_receptor_occupancy(1.0, 0.0);
     assert(o0 == 1.0, "Kd 0: fully bound");
-    var inf: f64 = _RY_INF;
+    var inf: f64 = F64_INFINITY;
     var m1: f64 = -1.0;
     var kd1: f64 = ry_receptor_occupancy(1.0, m1);
     var kd2: f64 = ry_receptor_occupancy(1.0, nan);
@@ -211,7 +209,7 @@ fn activation_hardening() {
         assert(sm_eq(&sm, &d) == 1, "a bad intensity changes nothing");
         k = k + 1;
     }
-    var nan: f64 = _ry_nan();
+    var nan: f64 = F64_NAN;
     var mh: f64 = -0.5;
     sm_set(&sm, 1.5, mh, nan);
     ry_second_messenger_activate_gs(&sm, 0.1);
@@ -270,9 +268,9 @@ fn ticks() {
     var k1: f64 = RY_SIGNAL_CAMP_DECAY_RATE;
     var k2: f64 = RY_SIGNAL_IP3_DECAY_RATE;
     var k3: f64 = RY_SIGNAL_CA_DECAY_RATE;
-    var e1: f64 = _ry_cr_exp(-k1);
-    var e2: f64 = _ry_cr_exp(-k2);
-    var e3: f64 = _ry_cr_exp(-k3);
+    var e1: f64 = ganita_f64_exp_cr(-k1);
+    var e2: f64 = ganita_f64_exp_cr(-k2);
+    var e3: f64 = ganita_f64_exp_cr(-k3);
     var camp: f64 = sm.camp;
     var ip3: f64 = sm.ip3;
     var ca: f64 = sm.calcium;
@@ -301,7 +299,7 @@ fn ticks() {
     assert(near(ip3, RY_SIGNAL_IP3_FLOOR, tol), "on the IP3 floor");
     assert(near(ca, RY_SIGNAL_CA_FLOOR, tol), "on the Ca2+ floor");
     ry_second_messenger_default(&sm);
-    sm.camp = _ry_nan();
+    sm.camp = F64_NAN;
     ry_second_messenger_tick(&sm, 1.0);
     assert(in_unit(&sm) == 1, "a NaN level is sanitized by a tick");
     return 0;
@@ -340,7 +338,7 @@ fn validation() {
     var t1, c1 = ry_second_messenger_validate(&sm);
     assert_eq(c1, RY_ERR_INVALID_PARAMETER, "out of [0, 1]: InvalidParameter");
     assert_eq(_ev_is("invalid parameter: calcium = 1.5 (must be in [0, 1])"), 1, "its Display text");
-    sm.calcium = _ry_nan();
+    sm.calcium = F64_NAN;
     var t2, c2 = ry_second_messenger_validate(&sm);
     assert_eq(c2, RY_ERR_NON_FINITE, "NaN: NonFinite");
     var nz: f64 = fb(0x8000000000000000);

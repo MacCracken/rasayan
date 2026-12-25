@@ -1,5 +1,10 @@
 <!-- Draft addendum: appended to sakshi/docs/development/issues/2026-11-11-span-enter-has-no-level-check.md -->
 
+**Status:** ✅ **RESOLVED** in sakshi 2.6.0 (closed here with rasayan 2.1.0).
+
+**How it was closed.** `sakshi_span_enter_at(level, name, name_len)` tests the level first. It is in cyrius 6.7.24's
+stdlib (sakshi 2.7.1). rasayan opens no span, so nothing changed here.
+
 ## Also measured: rasayan (2026-11-16, sakshi 2.5.10)
 
 rasayan's M0 probe 8 (`rasayan/docs/development/port-parity.md` §3) timed the same pair around Michaelis-Menten (Rust's

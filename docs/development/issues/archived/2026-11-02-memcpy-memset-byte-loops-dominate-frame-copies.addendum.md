@@ -1,6 +1,13 @@
 # Addendum to cyrius `2026-11-02-memcpy-memset-byte-loops-dominate-frame-copies.md` — rasayan (M5 part 2)
 
-**Status:** drafted 2026-11-17, not filed: for the maintainer to append to the open cyrius issue.
+**Status:** ✅ **RESOLVED** in cyrius 6.7.19 (closed here with rasayan 2.1.0).
+
+**How it was closed.** `memcpy` and `memset` work in larger units. This addendum was not sent: the issue was closed
+first. Measured for 2.1.0 with one program built by each toolchain and run in turn (best of 9 batches, a loaded
+machine): a 496-byte `memcpy` takes 1,480 ns on 6.7.18 and 169 ns on 6.7.24, an 80-byte one 216 ns and 26 ns. Struct
+assignment is still the cheaper way to copy a record, so the metabolic network keeps it. rasayan 2.1.0 clears its
+records with the stdlib's `memset`, and its own word-by-word loop is gone.
+
 **Discovered:** rasayan's Rust → Cyrius port, M5 part 2 (the metabolic network's step).
 
 ## The struct-sized regime, per simulation step

@@ -5,9 +5,10 @@
 
 ## Version
 
-**2.0.1** — the P(-1) audit of the 2.0.0 port: security and robustness fixes, compile-time layout checks, exact
-speedups and the documentation, no API change (`VERSION`; the maintainer tags it). 2.0.0 is the Cyrius port, released
-at M9. The Rust crate stays at **1.2.0**, frozen in `rust-old/` as the functional spec.
+**2.1.0** — the move to cyrius 6.7.24 and bote 3.9.0: the stdlib's correctly rounded functions, f64 printer and
+Rust-semantics minimum and maximum in place of rasayan's copies, and JSON read closer to serde_json; no public name or
+signature changed (`VERSION`). 2.0.1 was the P(-1) audit of the 2.0.0 port. The Rust crate stays at **1.2.0**, frozen
+in `rust-old/` as the functional spec.
 
 ## Port progress
 
@@ -75,6 +76,7 @@ at M9. The Rust crate stays at **1.2.0**, frozen in `rust-old/` as the functiona
 | M9 — release 2.0.0 | ✅ `VERSION` 2.0.0 (`cyrius.cyml` reads it); `docs/examples/basic.cyr` (`examples/basic.rs`) with `basic.expected` written by `gen.py` and gated byte for byte; the two doc tests ported (`tests/glycolysis.tcyr` `doc_usage`, `tests/ai.tcyr` `doc_example`); the last four benchmark twins (48 of 48) and the summary table; `docs/guides/migration-2.0.md`, the README and the getting-started guide; the CHANGELOG's 2.0.0 section. `scripts/gates.sh` green (538 s). Tagging is the maintainer's |
 | **The port** | ✅ complete: every Rust module, public item (surface parity 0 missing), test (723 of 723), benchmark (48 of 48) and example ported; 125,051 golden rows, every one matching on x86_64 ELF, PE and aarch64 (81 accepted under ADRs 2 and 4) |
 | 2.0.1 — P(-1) audit | ✅ four independent reviews of `src/` against `rust-old/`, every finding checked in the code. Fixed: the MCP ptm/domain replies' unchecked accessor tags (bytes the scan never wrote, for a sequence that is not UTF-8), Needleman-Wunsch's read before its scratch for a negative length, events growing onto the heap (and `_sb_die`) for a long Display value, the ai client's ignored header refusals and CR/LF tokens, the MCP scans' worst-case records (36 MB). `#assert` layout checks for every hand-written offset. composition 519 → 252 ns, enzyme_lookup 87 → 58 ns. CI's `cargo test` job replaced by the Python/MPFR reference checks. 48 new checks; parity unchanged (124,970 ok, 81 accepted) |
+| 2.1.0 — cyrius 6.7.24 | ✅ `src/mathx_data.cyr`, `src/fmtf.cyr` and most of `src/mathx.cyr` gone (2,761 lines), ganita's `_cr` functions, `lib/float_text.cyr` and `f64_min` / `f64_max` / `f64_clamp` / `f64_to_u32_sat` in their place; the golden corpus keeps every bit. The JSON readers take what bayan 1.11.7 now reads as serde_json does (18 of the 20 rows accepted under ADR 0004 are plain matches: 124,988 ok, 63 accepted). `?` for every written-out propagation. New: `tests/rounding.tcyr` with `scripts/oracle/rounding_cases.py`. Every issue raised upstream is closed (`docs/development/issues/`) |
 
 ## Golden corpus
 
@@ -123,13 +125,13 @@ from part 3, 3,922 from part 4; 3,239 from M4a part 1, 2,321 from part 2; 1,572 
 1,916 from M5 part 1, 930 from part 2, 31 from part 3; 877 from M6 part 1, 549 from part 2, 677 from part 3, 856 from part 4, 717 from part 5, 628 from part 6, 679 from part 7; 1,279 from M7 part 1, 1,121 from part 2; 1,113 from M8 part 1, 258 from part 2).
 Every value is the accurate one (ADR 0005: binary64 with correctly rounded primitives, MPFR 4.2.2). `gen.py --check`,
 `validate.py` (125,017 independent checks),
-`mpfr_ref.py --check` and `probe_tables.py --all-targets` (2,470 compiled values) are clean. Generated: `src/constants.cyr` (67 constants, 333 lines), `src/constants_private.cyr` (16,
+`mpfr_ref.py --check` and `probe_tables.py --all-targets` (2,489 compiled values) are clean. Generated: `src/constants.cyr` (67 constants, 333 lines), `src/constants_private.cyr` (16,
 74 lines), `src/protein_data.cyr` (721 lines), `src/alignment_data.cyr` (129),
 `src/enzyme_data.cyr` (251), `src/membrane_data.cyr` (56), `src/metabolism_data.cyr` (41), `src/energy_data.cyr` (41),
 `src/glycolysis_data.cyr` (279), `src/tca_data.cyr` (235), `src/etc_data.cyr` (123), `src/beta_oxidation_data.cyr` (88),
 `src/amino_catabolism_data.cyr` (137), `src/pathway_data.cyr` (135), `src/mapk_data.cyr` (128), `src/pi3k_data.cyr` (97),
-`src/jak_stat_data.cyr` (121), `src/calcium_data.cyr` (125), `src/receptor_data.cyr` (90), `src/nuclear_receptor_data.cyr` (86), `src/signaling_data.cyr` (66), `src/neurotransmitter_data.cyr` (220), `src/hormonal_data.cyr` (208), `src/mcp_data.cyr` (381), `src/ai_client_data.cyr` (59), `src/signal_data.cyr` (26), `src/ai_data.cyr` (36); and from MPFR,
-`src/mathx_data.cyr` (32 tables and constants, 1,130 lines; `mathx_tables.py --check` is clean).
+`src/jak_stat_data.cyr` (121), `src/calcium_data.cyr` (125), `src/receptor_data.cyr` (90), `src/nuclear_receptor_data.cyr` (86), `src/signaling_data.cyr` (66), `src/neurotransmitter_data.cyr` (220), `src/hormonal_data.cyr` (207), `src/mcp_data.cyr` (383), `src/ai_client_data.cyr` (59), `src/signal_data.cyr` (26), `src/ai_data.cyr` (36); and from MPFR,
+`tests/rounding_data.cyr` (57 hard-to-round arguments with their results; `rounding_cases.py --check` is clean).
 
 ## Pending decisions (maintainer)
 
@@ -138,13 +140,13 @@ Raised by the M0 probes; each is decided when its milestone starts.
 | Decision | Milestone | Options / evidence |
 |---|---|---|
 | ai client total/read deadline values; an optional bearer token (hoosh 2.12.3 asks for one when tokens are configured; the Rust client never sent one) | ✅ M8 part 2: Rust's defaults (10 s connect, no request deadline, no token); `ry_biochem_client_with_deadlines` and `_with_token` set them | probe 7, ADR 0002 rows 5–6 |
-| `sandhi` in `[deps] stdlib` for `[lib.ai]`, or kept out (pramana's hybrid) | ✅ M8 part 2: kept out; tests/ai.tcyr and probe 7 include the toolchain's lib/sandhi.cyr | probe 10; the drafted cyrius issue on unlisted stdlib includes |
+| `sandhi` in `[deps] stdlib` for `[lib.ai]`, or kept out (pramana's hybrid) | ✅ M8 part 2: kept out; tests/ai.tcyr and probe 7 include the toolchain's lib/sandhi.cyr | probe 10; the build has named the file since cyrius 6.7.20 |
 | `[lib.full]` (until M8 it would equal `[lib.ai]`) | ✅ M8 part 2: `[lib]` with both integrations, `dist/rasayan-full.cyr` | probe 10 |
-| JSON `usize` ≥ 2⁶³: refuse the document until bayan's fix, or pramana's text pre-pass | M3 (sequence types) | probe 11, ADR 0004; bayan addendum drafted |
+| JSON `usize` ≥ 2⁶³: refuse the document until bayan's fix, or pramana's text pre-pass | ✅ no reader needs either: `PtmSite`, `DomainHit` and `AlignmentScore`, which hold the `usize` fields, are only written, as in Rust. bayan has read such an integer exactly since 1.11.2 | probe 11, ADR 0004 |
 
 ## Toolchain
 
-- **Cyrius pin**: `6.7.18` (`cyrius.cyml [package].cyrius`)
+- **Cyrius pin**: `6.7.24` (`cyrius.cyml [package].cyrius`)
 - **Functional spec**: rasayan 1.2.0 (`rust-old/`, read as text; never run). **Reference**: MPFR 4.2.2 (ADR 0005)
 
 ## Source
@@ -153,45 +155,44 @@ Raised by the M0 probes; each is decided when its milestone starts.
 - Cyrius port: the ported modules (`src/error.cyr`, `guard`, `integrate`, `logging`, `json`, `enzyme`, `membrane`,
   `signal`, `metabolism`, `energy`, `protein`, `alignment`, `ptm`, `domain`, `glycolysis`, `tca`, `etc`,
   `beta_oxidation`, `amino_catabolism`, `pathway`, `mapk`, `pi3k`, `jak_stat`, `calcium`, `receptor`, `nuclear_receptor`, `signaling`, `neurotransmitter`, `hormonal`), the generated sources (`src/constants.cyr`,
-  `src/constants_private.cyr`, `src/*_data.cyr`), the vendored `src/mathx.cyr` (1,277 lines: the vendored functions
-  and rasayan's own helpers) and the vendored `src/fmtf.cyr` (408 lines, impetus's shortest-digit printer by ushma's
-  rule, `scripts/vendor_fmtf.py`; M1 part 3b); `src/main.cyr` is the scaffold. `[lib]` bundles them, in dependency
-  order, into `dist/rasayan.cyr` (18,757 lines, sidecar `str`); `[lib.mcp]` into `dist/rasayan-mcp.cyr` (those
-  and `src/mcp_data.cyr`, `src/mcp.cyr`: 20,355 lines; its consumer declares bote); `[lib.ai]` into
-  `dist/rasayan-ai.cyr` (those and `src/ai_data.cyr`, `src/ai_client_data.cyr`, `src/ai.cyr`, `src/ai_http.cyr`: 19,539
-  lines; its consumer declares sandhi); `[lib.full]`, both, into `dist/rasayan-full.cyr` (21,136 lines); `distlib
-  --check` is clean
+  `src/constants_private.cyr`, `src/*_data.cyr`) and `src/mathx.cyr` (54 lines: `_ry_powi`, `_ry_is_nan`,
+  `_ry_is_finite`); `src/main.cyr` is the scaffold. `[lib]` bundles them, in dependency order, into `dist/rasayan.cyr`
+  (15,822 lines); `[lib.mcp]` into `dist/rasayan-mcp.cyr` (those and `src/mcp_data.cyr`, `src/mcp.cyr`: 17,406 lines;
+  its consumer declares bote); `[lib.ai]` into `dist/rasayan-ai.cyr` (those and `src/ai_data.cyr`,
+  `src/ai_client_data.cyr`, `src/ai.cyr`, `src/ai_http.cyr`: 16,607 lines; its consumer declares sandhi); `[lib.full]`,
+  both, into `dist/rasayan-full.cyr` (18,190 lines). The sidecars of the first two list 12 stdlib leaves; those of the
+  other two, 13, with sandhi. `distlib --check` is clean
 
 ## Parity harness
 
 `cyrius test` runs `tests/parity.tcyr`, warning-free (the same on `--bounds` and aarch64):
 
-`=== parity summary: 34 modules, 0 failing | rows: 124970 ok, 0 failed, 0 measured, 0 pending, 81 accepted (ADR 3: 0), 0 glibc-matching (failed) ===`
+`=== parity summary: 34 modules, 0 failing | rows: 124988 ok, 0 failed, 0 measured, 0 pending, 63 accepted (ADR 3: 0), 0 glibc-matching (failed) ===`
 
 - **ok:** the 108 `const` rows, the 1,229 table rows (from the generated data, index constants
-  included), the 7,732 class A/B math rows (`src/mathx.cyr`'s helpers and the builtins), 10,998 class-C math rows at
-  0 ulp on `_ry_cr_pow`, `_ry_cr_exp`, `_ry_cr_ln` and `_ry_cr_expm1`, the 5,575 guard rows and 5,959 integrate rows
+  included), the 7,732 class A/B math rows (the stdlib's functions, `src/mathx.cyr`'s and the builtins), 10,998 class-C
+  math rows at 0 ulp on ganita's `_cr` functions, the 5,575 guard rows and 5,959 integrate rows
   (the series branch and the early returns exact; the `exp_m1` branch at 0 ulp against the accurate value), and
-  135 logging rows, the 18,855 json writer rows (byte for byte) and 1,246 reader rows; enzyme's 7,219 rows (Hill, Q10
-  and Arrhenius at 0 ulp on `_ry_cr_pow` / `_ry_cr_exp`) and membrane's 1,738 (Nernst, Goldman and the resting
-  potential at 0 ulp on `_ry_cr_ln`) and signal's 6,017 (dose-response at 0 ulp on `_ry_cr_pow`, ticks on
-  `_ry_cr_expm1`, the 57 trajectories bit for bit), metabolism's 5,078 (the 33 trajectories bit for bit) and energy's
+  135 logging rows, the 18,855 json writer rows (byte for byte) and 1,263 reader rows; enzyme's 7,219 rows (Hill, Q10
+  and Arrhenius at 0 ulp on `pow` / `exp`) and membrane's 1,738 (Nernst, Goldman and the resting
+  potential at 0 ulp on `ln`) and signal's 6,017 (dose-response at 0 ulp on `pow`, ticks on
+  `expm1`, the 57 trajectories bit for bit), metabolism's 5,078 (the 33 trajectories bit for bit) and energy's
   4,505 (sharira's call shape and the 35 trajectories bit for bit); protein's 14,065 (the charge and pI at 0 ulp on
-  `_ry_cr_pow`, Chou-Fasman exactly) alignment's 5,768 (integers, exactly), ptm's 3,568 and domain's 3,922 (exactly); glycolysis's 3,239 (the steps at 0 ulp
-  on `_ry_cr_pow`, the 32 trajectories bit for bit) and TCA's 2,321 (the 45 trajectories and coupling runs bit for
+  `pow`, Chou-Fasman exactly) alignment's 5,768 (integers, exactly), ptm's 3,568 and domain's 3,922 (exactly); glycolysis's 3,239 (the steps at 0 ulp
+  on `pow`, the 32 trajectories bit for bit) and TCA's 2,321 (the 45 trajectories and coupling runs bit for
   bit); the ETC's 1,572 (exactly; the 32 trajectories and pipeline runs bit for bit), β-oxidation's 1,014
   (exactly; the 31 trajectories and coupling runs bit for bit) and amino-acid catabolism's 1,380 (exactly; the 26
   trajectories and coupling runs bit for bit); the network's 2,876 (part 1 exactly, each solve's iteration count and
-  exit included; part 2's steps and ticks at 0 ulp on `_ry_cr_pow`; part 3's 31 runs bit for bit); MAPK's 826 (the
-  ticks at 0 ulp on `_ry_cr_expm1`, the 24 trajectories bit for bit). PI3K's 540 (the ticks at 0 ulp on
-  `_ry_cr_expm1`, the 19 trajectories bit for bit); JAK-STAT's 673 (the ticks at 0 ulp on `_ry_cr_expm1`, the 22
+  exit included; part 2's steps and ticks at 0 ulp on `pow`; part 3's 31 runs bit for bit); MAPK's 826 (the
+  ticks at 0 ulp on `expm1`, the 24 trajectories bit for bit). PI3K's 540 (the ticks at 0 ulp on
+  `expm1`, the 19 trajectories bit for bit); JAK-STAT's 673 (the ticks at 0 ulp on `expm1`, the 22
   trajectories bit for bit); calcium's 856 (exactly; the 37 trajectories bit for bit); receptor's 717 (exactly; the 22 trajectories bit for
-  bit); nuclear_receptor's 628 (0 ulp on `_ry_cr_expm1`, the 23 trajectories bit for bit); signaling's 679 (0 ulp, the 21
+  bit); nuclear_receptor's 628 (0 ulp on `expm1`, the 23 trajectories bit for bit); signaling's 679 (0 ulp, the 21
   trajectories bit for bit); neurotransmitter's 1,279 (0 ulp, the 21 trajectories bit for bit); hormonal's 1,121 (0 ulp, the 26
   trajectories bit for bit); mcp's 1,113 (every definition and reply byte for byte); ai_client's 258. Since ADR 0005 every class-C
-  row is compared with the correctly rounded value itself. 124,970 in all.
-- **accepted (ADR 4):** 20 reader rows where bayan refuses or misreads for a filed reason (ADR 0004): 19 json rows
-  and one membrane row (an integer `-0` in an IonicState document).
+  row is compared with the correctly rounded value itself. 124,988 in all.
+- **accepted (ADR 4):** 2 json reader rows where bayan refuses a document that serde_json reads past: a lone surrogate
+  escape and a string that is not UTF-8, each in a member the type does not know (ADR 0004).
 - **accepted (ADR 2):** 61 logging rows: `RASAYAN_LOG` forms the port refuses (the default applies, with a warning)
   where Rust reads a directive the port doesn't carry (ADR 0002 row 8; counted on one summary line).
 - **accepted (ADR 3):** none since ADR 0005: the 218 rows where glibc misrounds carry the correctly rounded value
@@ -203,16 +204,17 @@ Raised by the M0 probes; each is decided when its milestone starts.
 ## Tests
 
 - Cyrius: scaffold smoke test, `tests/constants.tcyr` (19 checks of `src/constants.cyr` against the
-  golden bits), `tests/tables.tcyr` (77 checks: every generated file compiled together, `src/mathx_data.cyr`
-  included, a sample of cells bit for bit), `tests/parity.tcyr` (the golden corpus, above), `tests/guard.tcyr`
-  (98: Rust's guard tests and its 4 error-display integration tests, the error codes, each refusal's event text),
-  `tests/integrate.tcyr` (16: Rust's integrate tests), `tests/logging.tcyr` (100: the events at extreme values since 2.0.1), `tests/json.tcyr` (57),
+  golden bits), `tests/tables.tcyr` (78 checks: every generated file compiled together,
+  a sample of cells bit for bit), `tests/rounding.tcyr` (88: the four correctly rounded functions at 57 hard arguments
+  and their special values), `tests/parity.tcyr` (the golden corpus, above), `tests/guard.tcyr`
+  (110: Rust's guard tests and its 4 error-display integration tests, the error codes, each refusal's event text),
+  `tests/integrate.tcyr` (16: Rust's integrate tests), `tests/logging.tcyr` (100: the events at extreme values since 2.0.1), `tests/json.tcyr` (108),
   `tests/enzyme.tcyr` (143: Rust's 82 enzyme tests), `tests/membrane.tcyr` (85: Rust's 29 membrane tests),
   `tests/signal.tcyr` (79: Rust's 24 signal tests, the four events' text), `tests/metabolism.tcyr` (98: Rust's 28
   metabolism tests, both events' text), `tests/energy.tcyr` (93: Rust's 32 energy tests, both events' text),
   `tests/protein.tcyr` (384: Rust's 78 protein tests), `tests/alignment.tcyr` (31: Rust's 21 alignment tests),
   `tests/ptm.tcyr` (41: Rust's 16 ptm tests, invalid UTF-8), `tests/domain.tcyr` (39: Rust's 24 domain tests, invalid UTF-8), `tests/glycolysis.tcyr`
-  (61: Rust's 25 glycolysis tests, the event's text), `tests/tca.tcyr` (55: Rust's 26 TCA tests and 2 integration
+  (62: Rust's 25 glycolysis tests, the event's text), `tests/tca.tcyr` (55: Rust's 26 TCA tests and 2 integration
   tests, the event's text), `tests/etc.tcyr` (55: Rust's 24 ETC tests and 3 integration tests, the event's text),
   `tests/beta_oxidation.tcyr` (51: Rust's 23 β-oxidation tests and 3 integration tests, the event's text),
   `tests/amino_catabolism.tcyr` (41: Rust's 23 amino-acid catabolism tests and 4 integration tests, the event's
@@ -225,8 +227,9 @@ Raised by the M0 probes; each is decided when its milestone starts.
   integration tests, the event's text), `tests/signaling.tcyr` (23: Rust's 13 signaling tests and its 3 integration
   tests, the event's text), `tests/neurotransmitter.tcyr` (40: Rust's 31 neurotransmitter tests and its 2
   integration tests, both events' text), `tests/hormonal.tcyr` (42: Rust's 25 hormonal tests and its 4 integration
-  tests, both events' text), `tests/mcp.tcyr` (30: Rust's 31 mcp tests, the dispatcher ones through bote, the
-  registration event, invalid UTF-8 arguments and the scans' memory), `tests/ai.tcyr` (19: Rust's 4 ai tests, every call with no server, the settings, the events, the 2.0.1 hardening),
+  tests, both events' text), `tests/mcp.tcyr` (40: Rust's 31 mcp tests, the dispatcher ones through bote, the
+  registration event, invalid UTF-8 arguments, the scans' memory and what an arguments document may hold), `tests/ai.tcyr` (35: Rust's 4 ai tests, every call with no server, the settings, the events, the 2.0.1 hardening,
+  the answers' optional fields, a body that does not fit its memory or meets one refused request),
   the
   fuzz harness (50,000 inputs through `RASAYAN_LOG`, the JSON readers and the five M2 struct codecs, each accepted
   document written and read back, a SecondMessenger stepped and kept in [0, 1], a MetabolicState's charge in [0, 1]
@@ -244,15 +247,18 @@ Raised by the M0 probes; each is decided when its milestone starts.
   fluxes, and a valid hormonal state or config ticked, staying valid with finite fluxes); `tests/mcp.fcyr` (the
   eight MCP handlers on 20,000 fuzzed argument documents, every reply one JSON object bayan reads back);
   `cyrius test` warning-free, `--bounds` and `cyrius audit` pass
-- MPFR sweep: `scripts/oracle/cr_verify.py` checks the four primitives on 5,314,811 arguments per target
-  (`--quick`: 542,062), both paths, ELF, aarch64 and PE: 0 mismatches (`port-parity.md` §2e)
+- MPFR sweep: `scripts/oracle/cr_verify.py` checks ganita's four functions on 5,314,811 arguments per target
+  (`--quick`: 542,062), ELF, aarch64 and PE: 0 mismatches
 - Gates: `bash scripts/gates.sh` runs all of the above plus the probes (`scripts/probes/run.sh --gate`: p1, p4 and
   p6 against the Python references on ELF, aarch64 and PE, p7 against the reference client on two loopback hoosh stubs, p11 on ELF
   and PE with its control, p2, p3 and p10 self-checking, every probe building warning-free)
-- Upstream: `docs/development/issues/` — filed 2026-11-16 into the owning repositories' working trees, uncommitted there (4 new cyrius issues with repros at M0, a fifth at M1 part 1 — `f()?` on a #must_use fn warns;
-7 addenda: cyrius ×2, ganita, sakshi, bayan ×2, hoosh)
+- Upstream: every issue rasayan raised in cyrius, ganita, sakshi, bayan and hoosh is closed (`docs/development/issues/`)
 
 ## Benchmarks
+
+2.1.0 on cyrius 6.7.24 against 2.0.1 on 6.7.18 (`docs/benchmarks-rust-v-cyrius.md`): none of the 123 rows is slower, the
+median takes 0.60 of the time, an f64's text 0.32. The numbers below are from before 2.1.0, on 6.7.18, where the
+correctly rounded functions were `_ry_cr_*` and the printer was fmtf; a new quiet-machine baseline is not taken yet.
 
 `tests/rasayan.bcyr` (x86_64, 10⁶ calls each; `port-parity.md` §2d): `_ry_cr_exp` 46 ns (x87 builtin
 `f64_exp` 17), `_ry_cr_ln` 56 (`f64_ln` 38), `_ry_cr_expm1` 54 (`_gn_expm1` 85), `_ry_cr_pow` 149
@@ -286,26 +292,23 @@ level-gated trace event around MM +11 ns filtered out (a raw sakshi span +204 ns
 
 ## Dependencies
 
-- stdlib — string, fmt, alloc, vec, str, syscalls, io, args, math, result, sakshi, log (sakshi and log since part
-  3b; result listed at M1 part 1, vendored before through io)
-- test stdlib — assert, bench, ganita (pow / expm1 on the shadow lines and in the benches), overflow
-  (the harness's `-|`)
-- optional — bote 3.8.15 (`dist/bote-core.cyr`, `[features] mcp`), with its own libro 2.11.3, majra 2.13.0,
-  patra 1.16.6 and sigil 3.13.15; vendored and locked by `cyrius deps --features mcp` (bayan arrives with them; probes
-  6, 7 and 11 include it until M1's `src/json.cyr` lists it in `[deps] stdlib`)
-- not vendored — sandhi (and its TLS stack): `[lib.ai]`'s client arrives at M8, which decides how its tests get it;
-  probes 7 and 10 compile the pinned toolchain's copy (drafted upstream, cyrius)
-- `cyrius.lock`: 66 rows, 5 commits (bote, libro, majra, patra, sigil)
+- stdlib — string, fmt, alloc, vec, str, syscalls, io, args, math, result, sakshi, log, bayan, float_text, ganita
+- test stdlib — assert, bench, overflow (the harness's `-|`), freelist (bote's, for the MCP tests)
+- optional — bote 3.9.0 (`dist/bote-core.cyr`, `[features] mcp`), with its own libro 2.15.0, majra 2.13.1,
+  patra 1.17.3 and sigil 3.14.9; vendored and locked by `cyrius deps --features mcp`
+- not vendored — sandhi (and its TLS stack): `[lib.ai]`'s consumer declares it, and `tests/ai.tcyr` and probes 7 and 10
+  compile the pinned toolchain's copy (1.14.10)
+- `cyrius.lock`: 62 files, 5 commits (bote, libro, majra, patra, sigil)
 
 ## Consumers
 
-Rust crate (crates.io): mastishk 1.1.0, sharira 1.1.0, kiran 1.0.0. No Cyrius consumer yet.
+The Cyrius port: mastishk 2.0.2 (its `[lib.biochemistry]`) and sharira 2.1.2 (its `[lib.bio]`), both on rasayan 2.0.1.
+The Rust crate (crates.io): kiran.
 
 ## Next
 
-The maintainer's: tag 2.0.0 and 2.0.1. Then `roadmap.md`'s 2.0.x items. First comes retiring `rust-old/`: `gen.py`,
-`validate.py`, the surface and ledger gates and the probes read it, so they change before it is deleted. Then the
-consumers' move to 2.0, the upstream drafts, performance and docs; then 2.1.x onward.
+`roadmap.md`. First comes retiring `rust-old/`: `gen.py`, `validate.py`, the surface and ledger gates and the probes
+read it, so they change before it is deleted. Then performance and docs, and the API additions in the next minor.
 
 Parity bookkeeping: `scripts/surface_parity.py` (every Rust public item of a ported module has its Cyrius name) and
 `scripts/rust_test_ledger.py` (`docs/development/rust-test-ledger.md`: 723 Rust tests, 723 ported, 0 due and

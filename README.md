@@ -2,7 +2,7 @@
 
 > **Rasayan** (Sanskrit: रसायन — alchemy, chemistry of life) — biochemistry engine for AGNOS
 
-> **Cyrius 2.0.1.** The Cyrius library in `src/` is the port of the Rust crate **1.2.0**, frozen in
+> **Cyrius 2.1.0.** The Cyrius library in `src/` is the port of the Rust crate **1.2.0**, frozen in
 > [`rust-old/`](rust-old/) as its functional spec and kept on [crates.io](https://crates.io/crates/rasayan) for Rust
 > consumers. Every Rust module, test, benchmark and example has a Cyrius counterpart: the
 > [migration guide](docs/guides/migration-2.0.md) maps the API, and the [state](docs/development/state.md) and
@@ -106,4 +106,4 @@ cleanliness check.
 
 ## License
 
-GPL-3.0-only. See [LICENSE](LICENSE).
+GPL-3.0-only: version 3 of the License only. See [LICENSE](LICENSE).

@@ -24,8 +24,8 @@ metabolic pathways, signal transduction, protein structure, membrane transport, 
 ## Consumers
 
 mastishk (neuroscience), sharira (physiology), jivanu (microbiology), kimiya (general chemistry),
-kiran (game engine — biological simulation). mastishk, sharira and kiran use the Rust crate; none
-consumes the Cyrius port yet. The current list is in `state.md`.
+kiran (game engine — biological simulation). mastishk and sharira use the Cyrius port, kiran the Rust
+crate. The current list is in `state.md`.
 
 ## Quick Start
 
@@ -41,7 +41,7 @@ cyrius distlib --all                          # dist/rasayan.cyr ([lib]), rasaya
 python3 -I -B scripts/oracle/gen.py --check .          # the modules gen.py writes: golden rows + data files current
 python3 -I -B scripts/oracle/validate.py .              # every golden row against its accurate model
 python3 -I -B scripts/oracle/mpfr_ref.py --check .      # every class-C and -T row against a second MPFR model
-python3 -I -B scripts/oracle/mathx_tables.py --check    # src/mathx_data.cyr current
+python3 -I -B scripts/oracle/rounding_cases.py --check  # tests/rounding_data.cyr current
 ```
 
 ## Development Process
@@ -138,8 +138,8 @@ one is a bug:
   equal rewrite is not a transcription: the textbook secant step changes 28 % of the NADH solves, and
   `dt * 50.0` for `dt / 0.02` changes sub-step counts (probes 1, 4).
 - **Rust NaN semantics are load-bearing.** The guard layer depends on `f64::max(NaN, x) = x` and
-  `clamp` propagating NaN; use the port's `_ry_min`/`_ry_max`/`_ry_clamp`, never the stdlib
-  `f64_min`/`f64_max`, which differ on NaN.
+  `clamp` propagating NaN, which the stdlib's `f64_min`/`f64_max`/`f64_clamp` do. Never write one as a
+  bare comparison (`if (x < lo)`): it lets a NaN through.
 - **Stdlib-first.** Use the Cyrius stdlib (math, sakshi, log, bayan, sandhi, …) and bote for
   everything they provide. Where they fall short, file the gap upstream with the numbers that show it
   (port plan §8).
@@ -164,8 +164,8 @@ one is a bug:
   `[lib.ai]` adds the sandhi/TLS client.
 - **Events where Rust emits them.** Rust 1.2.0 has 31 `tracing` events and no span. Each becomes a
   level-gated helper (`_ry_trace` / `_ry_debug` / `_ry_warn`) that tests `sakshi_get_level()` before
-  formatting any field. Never a raw `sakshi_span_*`: it has no level check (204 ns even filtered out,
-  probe 8).
+  formatting any field. Never a raw `sakshi_span_enter`: it has no level check (204 ns even filtered out,
+  probe 8); `sakshi_span_enter_at` has one.
 - **No aborts in library code.** `src/` never uses `+?`, `-?` or `*?` (they exit the process),
   `assert_fatal`, `panic`, `unwrap` or `result_unwrap`. Errors return a value-form `Result` with an
   `RY_ERR_*` code.
@@ -180,7 +180,8 @@ one is a bug:
   - Never put hex in a `const`: it is an integer (stored into an f64 slot it keeps its bits, with no warning at or
     above 2⁵²; probe 12).
   - No exponent notation in literals (a compile error at the pin); generated files write decimals positionally.
-- **Never test an f64 for truth** (`if (x)`, `!x`): it tests the raw bits (−0.0 is true). Compare explicitly.
+- **Never test an f64 for truth** (`if (x)`, `!x`): it tests the raw bits (−0.0 is true), and the
+  compiler warns. Compare explicitly.
 - **Results through out-pointers.** A wide result fills the caller's `out: *T` and the function
   returns a value-form `Result`. Never a freshly allocated record in the payload. `Vec` results go into
   a caller buffer, with the count in `Ok(count)` and `Err` for a buffer that is too small. No
@@ -189,10 +190,8 @@ one is a bug:
   caller or stack/arena storage; the global heap never frees. The network's producer probe is a frame
   copy, `var probe: T = *net;` (probe 2: +11 ns, 0 heap). Arenas are for per-step scratch whose size
   depends on the data.
-- **Toolchain workarounds** (open issues at the pin; port plan §2.10).
-  - Bind a struct-returning call to a local before storing it into a field (`s.f = g(t.e)` miscompiles).
-  - Never put an attribute (`#must_use`, `#inline`) directly before a `var` or `const`; it attaches to the next fn.
-  - Never `alloc_reset`; per-step scratch lives in an arena.
+- **Never `alloc_reset`** in the library: it frees the caller's blocks too. Per-step scratch lives in an arena.
+- **Attributes belong to functions.** `#must_use` or `#inline` before a `var` or `const` is dropped with a warning.
 - **Constants and tables are generated, never typed by hand.** They come from rust-old's source text (amino acids,
   substitution matrices, enzyme database, pKa sets, Chou-Fasman tables, every `Default` literal); `gen.py` writes the
   new modules' data files and `validate.py` checks every value of every data file against the source.
@@ -230,12 +229,12 @@ Root files (required):
   CONTRIBUTING.md    — fork, branch, cleanliness check, PR workflow
   SECURITY.md        — supported versions, scope, reporting
   CODE_OF_CONDUCT.md — Contributor Covenant
-  LICENSE            — GPL-3.0
+  LICENSE            — GPL-3.0-only
 
 docs/:
   development/rasayan-port-plan.md — the port plan of record
   development/state.md             — live state
-  development/roadmap.md           — the post-port releases: 2.0.x (no API change), 2.1.x onward
+  development/roadmap.md           — the releases after the port, 2.1.x onward
   development/port-parity.md       — measured parity baselines (M0 step 8)
   benchmarks-rust-v-cyrius.md      — Rust vs Cyrius benchmark record
   adr/NNNN-title.md                — architectural decision records (template.md)

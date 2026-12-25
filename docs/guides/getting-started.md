@@ -4,7 +4,9 @@
 
 Declare rasayan in your `cyrius.cyml`, then include the bundle of the profile you need: `dist/rasayan.cyr` for the
 science and logging, `dist/rasayan-mcp.cyr` with the MCP tools (declare bote), `dist/rasayan-ai.cyr` with the hoosh
-client (declare sandhi), `dist/rasayan-full.cyr` with both. [`../examples/basic.cyr`](../examples/basic.cyr) is a
+client (declare sandhi), `dist/rasayan-full.cyr` with both. rasayan 2.1.0 needs cyrius 6.7.23 or later, for the
+stdlib's `float_text`; `cyrius deps` finds that and the other stdlib modules a bundle uses in the `.deps` file beside
+it. [`../examples/basic.cyr`](../examples/basic.cyr) is a
 complete program:
 
 ```sh

@@ -7,9 +7,7 @@
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 include "src/integrate.cyr"
@@ -88,7 +86,7 @@ fn validation() {
     ry_pi3k_state_default(&s);
     ry_pi3k_config_default(&c);
     assert(ps_ok(&s) == 1 && pc_ok(&c) == 1, "the defaults validate");
-    var nan: f64 = _ry_nan();
+    var nan: f64 = F64_NAN;
     var refused = 0;
     var k = 0;
     while (k < 3) {
@@ -167,7 +165,7 @@ fn integration() {
     while (j < 3) {
         var x: f64 = load64(wn + 8 * j);
         var y: f64 = load64(wo + 8 * j);
-        var scale: f64 = _ry_max(f64_abs(y), 0.000001);
+        var scale: f64 = f64_max(f64_abs(y), 0.000001);
         if (f64_abs(x - y) > 0.01 * scale) { close = 0; }
         j = j + 1;
     }
@@ -200,8 +198,8 @@ fn hardening() {
     ry_pi3k_config_default(&c);
     ry_pi3k_state_default(&d);
     ry_pi3k_flux_default(&zero);
-    var inf: f64 = _RY_INF;
-    var nan: f64 = _ry_nan();
+    var inf: f64 = F64_INFINITY;
+    var nan: f64 = F64_NAN;
     var k = 0;
     while (k < 4) {
         var dt: f64 = 0.0;

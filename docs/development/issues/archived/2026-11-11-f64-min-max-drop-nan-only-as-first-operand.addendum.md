@@ -1,5 +1,12 @@
 <!-- Draft addendum: appended to cyrius/docs/development/issues/2026-11-11-f64-min-max-drop-nan-only-as-first-operand.md -->
 
+**Status:** ✅ **RESOLVED** in cyrius 6.7.21 (closed here with rasayan 2.1.0).
+
+**How it was closed.** `f64_min`, `f64_max` and `f64_clamp` follow Rust's NaN rules in both operands, and
+`f64_is_finite`, `f64_is_nan` and `f64_to_u32_sat` are public. rasayan 2.1.0 calls the stdlib's minimum, maximum,
+clamp and saturating cast, and its own are gone. The 2,806 golden rows of these four pass on them. Its finite and NaN
+tests stay its own: they are inlined on every guard.
+
 ## Also needed: rasayan (2026-11-16, cyrius 6.7.18)
 
 rasayan's guard layer (Rust 1.2.0's `guard.rs` and the clamps across 18 modules) is built on Rust's NaN rules: a NaN

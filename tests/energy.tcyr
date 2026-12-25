@@ -7,9 +7,7 @@
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 include "src/integrate.cyr"
@@ -36,8 +34,8 @@ fn fb(b): f64 {
 
 # NaN (k 0), +inf (1), -inf (2).
 fn nonfinite(k): f64 {
-    if (k == 0) { return _ry_nan(); }
-    var inf: f64 = _RY_INF;
+    if (k == 0) { return F64_NAN; }
+    var inf: f64 = F64_INFINITY;
     if (k == 1) { return inf; }
     return -inf;
 }
@@ -94,7 +92,7 @@ fn minutes_until(start: *RyBioenergyState, met: f64, dt: f64, field, below: f64)
         t = t + dt;
         k = k + 1;
     }
-    var inf: f64 = _RY_INF;
+    var inf: f64 = F64_INFINITY;
     return inf;
 }
 
@@ -349,7 +347,7 @@ fn bridges() {
         var e: f64 = 0.0;
         if (i == 1) { e = 0.5; }
         if (i == 2) { e = 1.0; }
-        if (i == 3) { e = _ry_nan(); }
+        if (i == 3) { e = F64_NAN; }
         if (i == 4) { e = -1.0; }
         if (i == 5) { e = 2.0; }
         var j = 0;
@@ -364,14 +362,14 @@ fn bridges() {
         i = i + 1;
     }
     assert_eq(bad, 0, "the fatigue rate is always finite and >= 1");
-    var fn5: f64 = ry_fatigue_rate_from_energy(_ry_nan(), 5.0);
+    var fn5: f64 = ry_fatigue_rate_from_energy(F64_NAN, 5.0);
     assert(near(fn5, 5.0, eps), "NaN energy counts as depleted");
     var r1: f64 = ry_recovery_rate_modifier(0, 0.3);
     var r2: f64 = ry_recovery_rate_modifier(1, 0.3);
     assert(near(r1, 1.0, eps) && near(r2, 0.3, eps), "recovery 1 aerobic, the fraction anaerobic");
-    var rn: f64 = ry_recovery_rate_modifier(1, _ry_nan());
+    var rn: f64 = ry_recovery_rate_modifier(1, F64_NAN);
     var r2b: f64 = ry_recovery_rate_modifier(1, 2.0);
-    var rfn: f64 = ry_recovery_rate_modifier(0, _ry_nan());
+    var rfn: f64 = ry_recovery_rate_modifier(0, F64_NAN);
     assert(rn == 0.0 && r2b == 1.0 && rfn == 1.0, "a NaN fraction is 0, one above 1 is 1, aerobic ignores it");
     var mr: f64 = ry_met_from_power(0.0, 70.0);
     var mj: f64 = ry_met_from_power(100.0, 70.0);
@@ -473,7 +471,7 @@ fn hardening() {
     var kept: f64 = b.met;
     assert(kept == 7.5, "7.5 MET is kept");
     ry_bioenergy_state_default(&b);
-    b.met = _ry_nan();
+    b.met = F64_NAN;
     ry_bioenergy_state_tick(&b, 1.0);
     var pcr: f64 = b.phosphocreatine;
     var gly: f64 = b.glycogen;

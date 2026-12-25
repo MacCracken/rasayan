@@ -166,19 +166,19 @@ fn ry_network_environment_default(out: *RyNetworkEnvironment) {
 
 # Fills *out with Rust's NetworkFlux::default(): every field 0.
 fn ry_network_flux_default(out: *RyNetworkFlux) {
-    _ry_zero_words(out, 62);
+    memset(out, 0, sizeof(RyNetworkFlux));
     return 0;
 }
 
 # Fills *out with Rust's NetworkExchange::default(): every field 0.
 fn ry_network_exchange_default(out: *RyNetworkExchange) {
-    _ry_zero_words(out, 5);
+    memset(out, 0, sizeof(RyNetworkExchange));
     return 0;
 }
 
 # Fills *out with Rust's NetworkTick::default(): every field 0.
 fn ry_network_tick_default(out: *RyNetworkTick) {
-    _ry_zero_words(out, 67);
+    memset(out, 0, sizeof(RyNetworkTick));
     return 0;
 }
 
@@ -190,31 +190,21 @@ fn ry_network_tick_default(out: *RyNetworkTick) {
 #must_use
 fn ry_metabolic_network_validate(p: *RyMetabolicNetwork): Result {
     var w = p;
-    var t1, v1 = ry_glycolysis_state_validate(w);
-    if (is_err_result(t1) == 1) { return Err(v1); }
-    var t2, v2 = ry_tca_state_validate(w + _RY_NET_TCA);
-    if (is_err_result(t2) == 1) { return Err(v2); }
-    var t3, v3 = ry_etc_state_validate(w + _RY_NET_ETC);
-    if (is_err_result(t3) == 1) { return Err(v3); }
-    var t4, v4 = ry_beta_ox_state_validate(w + _RY_NET_BETA_OX);
-    if (is_err_result(t4) == 1) { return Err(v4); }
-    var t5, v5 = ry_amino_catab_state_validate(w + _RY_NET_AMINO);
-    if (is_err_result(t5) == 1) { return Err(v5); }
+    ry_glycolysis_state_validate(w)?;
+    ry_tca_state_validate(w + _RY_NET_TCA)?;
+    ry_etc_state_validate(w + _RY_NET_ETC)?;
+    ry_beta_ox_state_validate(w + _RY_NET_BETA_OX)?;
+    ry_amino_catab_state_validate(w + _RY_NET_AMINO)?;
     var atp: f64 = p.atp;
     var adp: f64 = p.adp;
     var ratio: f64 = p.nad_ratio;
     var oxygen: f64 = p.oxygen;
     var malonyl: f64 = p.malonyl_coa;
-    var t6, v6 = _ry_guard_non_negative("atp", atp);
-    if (is_err_result(t6) == 1) { return Err(v6); }
-    var t7, v7 = _ry_guard_non_negative("adp", adp);
-    if (is_err_result(t7) == 1) { return Err(v7); }
-    var t8, v8 = _ry_guard_positive("nad_ratio", ratio);
-    if (is_err_result(t8) == 1) { return Err(v8); }
-    var t9, v9 = _ry_guard_fraction("oxygen", oxygen);
-    if (is_err_result(t9) == 1) { return Err(v9); }
-    var ta, va = _ry_guard_non_negative("malonyl_coa", malonyl);
-    if (is_err_result(ta) == 1) { return Err(va); }
+    _ry_guard_non_negative("atp", atp)?;
+    _ry_guard_non_negative("adp", adp)?;
+    _ry_guard_positive("nad_ratio", ratio)?;
+    _ry_guard_fraction("oxygen", oxygen)?;
+    _ry_guard_non_negative("malonyl_coa", malonyl)?;
     return Ok(0);
 }
 
@@ -223,19 +213,13 @@ fn ry_metabolic_network_validate(p: *RyMetabolicNetwork): Result {
 #must_use
 fn ry_network_config_validate(p: *RyNetworkConfig): Result {
     var w = p;
-    var t1, v1 = ry_glycolysis_config_validate(w);
-    if (is_err_result(t1) == 1) { return Err(v1); }
-    var t2, v2 = ry_tca_config_validate(w + _RY_NETCFG_TCA);
-    if (is_err_result(t2) == 1) { return Err(v2); }
-    var t3, v3 = ry_etc_config_validate(w + _RY_NETCFG_ETC);
-    if (is_err_result(t3) == 1) { return Err(v3); }
-    var t4, v4 = ry_beta_ox_config_validate(w + _RY_NETCFG_BETA_OX);
-    if (is_err_result(t4) == 1) { return Err(v4); }
-    var t5, v5 = ry_amino_catab_config_validate(w + _RY_NETCFG_AMINO);
-    if (is_err_result(t5) == 1) { return Err(v5); }
+    ry_glycolysis_config_validate(w)?;
+    ry_tca_config_validate(w + _RY_NETCFG_TCA)?;
+    ry_etc_config_validate(w + _RY_NETCFG_ETC)?;
+    ry_beta_ox_config_validate(w + _RY_NETCFG_BETA_OX)?;
+    ry_amino_catab_config_validate(w + _RY_NETCFG_AMINO)?;
     var s: f64 = p.nad_ratio_sensitivity;
-    var t6, v6 = _ry_guard_non_negative("nad_ratio_sensitivity", s);
-    if (is_err_result(t6) == 1) { return Err(v6); }
+    _ry_guard_non_negative("nad_ratio_sensitivity", s)?;
     return Ok(0);
 }
 
@@ -248,8 +232,7 @@ fn ry_network_environment_validate(p: *RyNetworkEnvironment): Result {
     var k = 0;
     while (k < 4) {
         var value: f64 = load64(w + 8 * k);
-        var t, v = _ry_guard_non_negative(name, value);
-        if (is_err_result(t) == 1) { return Err(v); }
+        _ry_guard_non_negative(name, value)?;
         name = name + strlen(name) + 1;
         k = k + 1;
     }
@@ -279,7 +262,7 @@ fn ry_metabolic_network_respiratory_quotient(p: *RyMetabolicNetwork, fl: *RyNetw
 #pure
 fn _ry_pathway_nad_factor(ratio: f64): f64 {
     var scaled: f64 = ratio / RY_RESTING_NAD_RATIO;
-    var f: f64 = _ry_min(scaled, RY_MAX_NAD_FACTOR);
+    var f: f64 = f64_min(scaled, RY_MAX_NAD_FACTOR);
     return f;
 }
 
@@ -289,7 +272,7 @@ fn _ry_pathway_nad_factor(ratio: f64): f64 {
 #pure
 fn _ry_pathway_ratio_of(n: f64): f64 {
     var r: f64 = (RY_PATHWAY_NAD_POOL_TOTAL - n) / n;
-    var c: f64 = _ry_clamp(r, RY_PATHWAY_NAD_RATIO_MIN, RY_PATHWAY_NAD_RATIO_MAX);
+    var c: f64 = f64_clamp(r, RY_PATHWAY_NAD_RATIO_MIN, RY_PATHWAY_NAD_RATIO_MAX);
     return c;
 }
 
@@ -591,7 +574,7 @@ fn _ry_metabolic_network_step(p: *RyMetabolicNetwork, c: *RyNetworkConfig, env: 
     var atp: f64 = _ry_guard_conc(p.atp);
     var adp: f64 = _ry_guard_conc(p.adp);
     var r0: f64 = _ry_guard_conc(p.nad_ratio);
-    var nad_ratio: f64 = _ry_clamp(r0, RY_PATHWAY_NAD_RATIO_MIN, RY_PATHWAY_NAD_RATIO_MAX);
+    var nad_ratio: f64 = f64_clamp(r0, RY_PATHWAY_NAD_RATIO_MIN, RY_PATHWAY_NAD_RATIO_MAX);
     # 1. Substrate supply from plasma.
     var glucose: f64 = _ry_guard_conc(p.glycolysis.glucose);
     var pg: f64 = _ry_guard_conc(env.plasma_glucose);
@@ -629,11 +612,11 @@ fn _ry_metabolic_network_step(p: *RyMetabolicNetwork, c: *RyNetworkConfig, env: 
     var made: f64 = ((prod.glycolysis.nadh_produced + prod.tca.nadh_produced) + prod.beta_ox.nadh_produced)
     + prod.amino_catab.nadh_produced;
     var avail_raw: f64 = nadh_pool + made;
-    var nadh_avail: f64 = _ry_clamp(avail_raw, 0.0, RY_PATHWAY_NAD_POOL_TOTAL);
+    var nadh_avail: f64 = f64_clamp(avail_raw, 0.0, RY_PATHWAY_NAD_POOL_TOTAL);
     var c_ldh: f64 = _ry_pathway_ldh_capacity(p.glycolysis.pyruvate, h);
     var nadh_end: f64 = _ry_pathway_end_of_step_nadh(nadh_avail, c_ci, c_ldh, st_end);
     var ldh_rate: f64 = (c_ldh * nadh_end) / (RY_PATHWAY_LDH_KM_NADH + nadh_end);
-    var pyr_cap: f64 = _ry_min(p.glycolysis.pyruvate, nadh_avail);
+    var pyr_cap: f64 = f64_min(p.glycolysis.pyruvate, nadh_avail);
     var lactate: f64 = _ry_guard_take(ldh_rate, pyr_cap);
     var pyr: f64 = p.glycolysis.pyruvate - lactate;
     p.glycolysis.pyruvate = pyr;
@@ -661,17 +644,17 @@ fn _ry_metabolic_network_step(p: *RyMetabolicNetwork, c: *RyNetworkConfig, env: 
     var raw_net: f64 = atp_produced - atp_consumed;
     var low: f64 = -atp;
     var net: f64 = 0.0;
-    if (_ry_is_finite(raw_net) == 1) { net = _ry_clamp(raw_net, low, adp); }
+    if (_ry_is_finite(raw_net) == 1) { net = f64_clamp(raw_net, low, adp); }
     var adenylate_total: f64 = atp + adp;
     var atp2: f64 = atp + net;
     p.atp = atp2;
     var adp_left: f64 = adenylate_total - atp2;
-    var adp2: f64 = _ry_max(adp_left, 0.0);
+    var adp2: f64 = f64_max(adp_left, 0.0);
     p.adp = adp2;
     # Demand is met in full unless the pool limit cut the net change.
     if (raw_net < low) {
         var shortfall: f64 = low - raw_net;
-        var met: f64 = _ry_max(demand - shortfall, 0.0);
+        var met: f64 = f64_max(demand - shortfall, 0.0);
         out.exchange.atp_demand_met = met;
     } else {
         out.exchange.atp_demand_met = demand;
@@ -681,7 +664,7 @@ fn _ry_metabolic_network_step(p: *RyMetabolicNetwork, c: *RyNetworkConfig, env: 
     out.flux.net_atp = net;
     out.flux.o2_consumed = o2;
     out.flux.co2_produced = co2;
-    # Struct assignments, the compiler's word copies: the stdlib's memcpy moves a byte at a time (390 bytes ≈ 1.5 µs).
+    # Struct assignments, the compiler's word copies: until cyrius 6.7.19 memcpy moved a byte at a time.
     out.flux.glycolysis = prod.glycolysis;
     out.flux.tca = prod.tca;
     out.flux.beta_ox = prod.beta_ox;
@@ -697,7 +680,7 @@ fn _ry_pathway_substeps(dt: f64): i64 {
     var wanted: f64 = f64_ceil(q);
     var cap: f64 = f64_from(RY_PATHWAY_NETWORK_MAX_SUBSTEPS);
     if (wanted < cap) {
-        var n = _ry_f64_to_u32(wanted);
+        var n = f64_to_u32_sat(wanted);
         if (n < 1) { n = 1; }
         return n;
     }
@@ -713,7 +696,7 @@ fn _ry_pathway_substeps(dt: f64): i64 {
 fn ry_metabolic_network_tick_in(p: *RyMetabolicNetwork, c: *RyNetworkConfig, env: *RyNetworkEnvironment, dt: f64,
   out: *RyNetworkTick) {
     if (_ry_guard_valid_dt(dt) == 0) {
-        _ry_zero_words(out, 67);
+        memset(out, 0, sizeof(RyNetworkTick));
         return 0;
     }
     if (_ry_trace_on() == 1) {
@@ -728,7 +711,7 @@ fn ry_metabolic_network_tick_in(p: *RyMetabolicNetwork, c: *RyNetworkConfig, env
     var n: f64 = f64_from(steps);
     var h: f64 = dt / n;
     var weight: f64 = h / dt;
-    _ry_zero_words(out, 67);
+    memset(out, 0, sizeof(RyNetworkTick));
     var wo = out;
     var sub: RyNetworkTick;
     var ws = &sub;                               # a plain address: the flux and exchange inside it
@@ -774,7 +757,7 @@ fn ry_metabolic_network_tick(p: *RyMetabolicNetwork, c: *RyNetworkConfig, dt: f6
 fn ry_metabolic_network_run_to_steady_state(p: *RyMetabolicNetwork, c: *RyNetworkConfig, dt: f64, tolerance: f64,
   max_steps, out: *RyNetworkFlux): i64 {
     if (max_steps < 1 || _ry_guard_valid_dt(dt) == 0) {
-        _ry_zero_words(out, 62);
+        memset(out, 0, sizeof(RyNetworkFlux));
         return 0;
     }
     ry_metabolic_network_tick(p, c, dt, out);

@@ -111,14 +111,10 @@ fn ry_signaling_input_default(out: *RySignalingInput) {
 #must_use
 fn ry_signaling_network_validate(p: *RySignalingNetwork): Result {
     var w = p;
-    var t1, v1 = ry_mapk_state_validate(w);
-    if (is_err_result(t1) == 1) { return Err(v1); }
-    var t2, v2 = ry_pi3k_state_validate(w + _RY_SIG_PI3K);
-    if (is_err_result(t2) == 1) { return Err(v2); }
-    var t3, v3 = ry_jak_stat_state_validate(w + _RY_SIG_JAK_STAT);
-    if (is_err_result(t3) == 1) { return Err(v3); }
-    var t4, v4 = ry_calcium_state_validate(w + _RY_SIG_CALCIUM);
-    if (is_err_result(t4) == 1) { return Err(v4); }
+    ry_mapk_state_validate(w)?;
+    ry_pi3k_state_validate(w + _RY_SIG_PI3K)?;
+    ry_jak_stat_state_validate(w + _RY_SIG_JAK_STAT)?;
+    ry_calcium_state_validate(w + _RY_SIG_CALCIUM)?;
     return Ok(0);
 }
 
@@ -127,14 +123,10 @@ fn ry_signaling_network_validate(p: *RySignalingNetwork): Result {
 #must_use
 fn ry_signaling_config_validate(p: *RySignalingConfig): Result {
     var w = p;
-    var t1, v1 = ry_mapk_config_validate(w);
-    if (is_err_result(t1) == 1) { return Err(v1); }
-    var t2, v2 = ry_pi3k_config_validate(w + _RY_SIGCFG_PI3K);
-    if (is_err_result(t2) == 1) { return Err(v2); }
-    var t3, v3 = ry_jak_stat_config_validate(w + _RY_SIGCFG_JAK_STAT);
-    if (is_err_result(t3) == 1) { return Err(v3); }
-    var t4, v4 = ry_calcium_config_validate(w + _RY_SIGCFG_CALCIUM);
-    if (is_err_result(t4) == 1) { return Err(v4); }
+    ry_mapk_config_validate(w)?;
+    ry_pi3k_config_validate(w + _RY_SIGCFG_PI3K)?;
+    ry_jak_stat_config_validate(w + _RY_SIGCFG_JAK_STAT)?;
+    ry_calcium_config_validate(w + _RY_SIGCFG_CALCIUM)?;
     var name = &_RY_SIGNALING_CONFIG_FIELDS;
     var k = 0;
     while (k < 4) {
@@ -144,8 +136,7 @@ fn ry_signaling_config_validate(p: *RySignalingConfig): Result {
     k = 0;
     while (k < 3) {
         var value: f64 = load64(w + _RY_SIGCFG_GAINS + 8 * k);
-        var t, v = _ry_guard_non_negative(name, value);
-        if (is_err_result(t) == 1) { return Err(v); }
+        _ry_guard_non_negative(name, value)?;
         name = name + strlen(name) + 1;
         k = k + 1;
     }

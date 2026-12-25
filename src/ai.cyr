@@ -199,8 +199,7 @@ fn _ry_ai_chat_body_a(a, model, system, turns: *RyMessage, n): i64 {
     e = e | _ry_jw_key(a, sb, "model", 0);
     e = e | _ry_jw_str(a, sb, model, strlen(model));
     e = e | _ry_jw_key(a, sb, "stream", 0);
-    e = e | _ry_jw_reserve(a, sb, 5);
-    if (e == 0) { str_builder_add_cstr(sb, "false"); }
+    e = e | str_builder_add_cstr_a(a, sb, "false");
     e = e | _ry_jw_key(a, sb, "temperature", 0);
     e = e | _ry_jw_f64(a, sb, 0.3);
     e = e | _ry_jw_byte(a, sb, 125);
@@ -231,25 +230,28 @@ fn _ry_ai_form(v, nfields): i64 {
     return _ry_jr_form(v, nfields);
 }
 
-# Field `name` (index i) of a struct node in `form`: its value node, or 0 when absent.
+# Field `name` (index i) of a struct node in `form`: its value node, or 0 when absent or given twice.
 #must_use
 fn _ry_ai_at(v, form, i, name): i64 {
     return _ry_jr_at(v, form, i, name);
 }
 
-# An Option<String> field: (1, its bytes, length) for a string, (1, 0, 0) for absent or null (None), (0, 0, 0) for any
-# other value or invalid UTF-8 (serde refuses the document).
-fn _ry_ai_opt_str(x): (i64, i64, i64) {
-    if (x == 0 || bayan_json_v_tag(x) == JTAG_NULL) { return (1, 0, 0); }
+# The Option<String> field `name` (index i) of a struct node in `form`: (1, its bytes, length) for a string, (1, 0, 0)
+# for absent or null (None), (0, 0, 0) for any other value or a field given twice (serde refuses the document).
+fn _ry_ai_opt_str(v, form, i, name): (i64, i64, i64) {
+    var ok, x = _ry_jr_opt_at(v, form, i, name);
+    if (x == 0) { return (ok, 0, 0); }
     var p[8];
     var n[8];
     if (_ry_jr_str(x, &p, &n) == 0) { return (0, 0, 0); }
     return (1, load64(&p), load64(&n));
 }
 
-# An Option<u32> field: (1, n) for an integer in u32, (1, 0) for absent or null (None, read as 0), (0, 0) otherwise.
-fn _ry_ai_opt_u32(x): (i64, i64) {
-    if (x == 0 || bayan_json_v_tag(x) == JTAG_NULL) { return (1, 0); }
+# The Option<u32> field `name` (index i): (1, n) for an integer in u32, (1, 0) for absent or null (None, read as 0),
+# (0, 0) otherwise.
+fn _ry_ai_opt_u32(v, form, i, name): (i64, i64) {
+    var ok, x = _ry_jr_opt_at(v, form, i, name);
+    if (x == 0) { return (ok, 0); }
     var n[8];
     if (_ry_jr_int(x, 0, 4294967295, &n) == 0) { return (0, 0); }
     return (1, load64(&n));
@@ -263,7 +265,7 @@ fn _ry_ai_choice(v): (i64, i64, i64) {
     var msg = _ry_ai_at(v, f1, 0, "message");
     var f2 = _ry_ai_form(msg, 1);
     if (f2 == 0) { return (0, 0, 0); }
-    return _ry_ai_opt_str(_ry_ai_at(msg, f2, 0, "content"));
+    return _ry_ai_opt_str(msg, f2, 0, "content");
 }
 
 # Reads a hoosh answer of `status` with the `n`-byte body at `body` as hoosh 1.3's `infer` reads it, for a request of
@@ -275,7 +277,7 @@ fn _ry_ai_infer_parse_a(a, status, body, n, model, out: *RyInferenceResponse): R
     var v = _ry_jr_parse(a, body, n);
     var form = _ry_ai_form(v, 3);
     if (form == 0) { return Err(RY_ERR_PROVIDER); }
-    var hm, mp, ml = _ry_ai_opt_str(_ry_ai_at(v, form, 0, "model"));
+    var hm, mp, ml = _ry_ai_opt_str(v, form, 0, "model");
     var ch = _ry_ai_at(v, form, 1, "choices");
     if (hm == 0 || ch == 0 || bayan_json_v_tag(ch) != JTAG_ARR) { return Err(RY_ERR_PROVIDER); }
     var tp = 0;
@@ -291,9 +293,10 @@ fn _ry_ai_infer_parse_a(a, status, body, n, model, out: *RyInferenceResponse): R
         k = k + 1;
     }
     var toks[24];
-    _ry_zero_words(&toks, 3);
-    var u = _ry_ai_at(v, form, 2, "usage");
-    if (u != 0 && bayan_json_v_tag(u) != JTAG_NULL) {
+    memset(&toks, 0, 24);
+    var hg, u = _ry_jr_opt_at(v, form, 2, "usage");
+    if (hg == 0) { return Err(RY_ERR_PROVIDER); }
+    if (u != 0) {
         var fu = _ry_ai_form(u, 3);
         if (fu == 0) { return Err(RY_ERR_PROVIDER); }
         var j = 0;
@@ -301,7 +304,7 @@ fn _ry_ai_infer_parse_a(a, status, body, n, model, out: *RyInferenceResponse): R
         while (j < 3) {
             if (j == 1) { name = "completion_tokens"; }
             if (j == 2) { name = "total_tokens"; }
-            var hu, nu = _ry_ai_opt_u32(_ry_ai_at(u, fu, j, name));
+            var hu, nu = _ry_ai_opt_u32(u, fu, j, name);
             if (hu == 0) { return Err(RY_ERR_PROVIDER); }
             store64(&toks + 8 * j, nu);
             j = j + 1;
@@ -347,7 +350,7 @@ fn _ry_ai_models_parse_a(a, status, body, n, out: *RyModelInfo, cap): Result {
         var ip[8];
         var in_[8];
         if (_ry_jr_str(_ry_ai_at(e, fe, 0, "id"), &ip, &in_) == 0) { return Err(RY_ERR_PROVIDER); }
-        var ho, op, on = _ry_ai_opt_str(_ry_ai_at(e, fe, 1, "owned_by"));
+        var ho, op, on = _ry_ai_opt_str(e, fe, 1, "owned_by");
         if (ho == 0) { return Err(RY_ERR_PROVIDER); }
         k = k + 1;
     }
@@ -359,7 +362,7 @@ fn _ry_ai_models_parse_a(a, status, body, n, out: *RyModelInfo, cap): Result {
         var jp[8];
         var jn[8];
         var ok = _ry_jr_str(_ry_ai_at(e2, f2, 0, "id"), &jp, &jn);
-        var h2, pp, pn = _ry_ai_opt_str(_ry_ai_at(e2, f2, 1, "owned_by"));
+        var h2, pp, pn = _ry_ai_opt_str(e2, f2, 1, "owned_by");
         var id = _ry_ai_dup(a, load64(&jp), load64(&jn));
         var prov = 0;
         if (pp != 0) {

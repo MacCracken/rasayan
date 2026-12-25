@@ -12,12 +12,10 @@
 # Names: Rust's crate-private `guard::<fn>` is `_ry_guard_<fn>`, as a private constant `<module>::<NAME>` is
 # `_RY_<MODULE>_<NAME>` (ADR 0001, P6).
 #
-# The validators return a value-form Result, Ok(0) or Err(code) (src/error.cyr). Rust's `guard::finite(name, value)?;`
-# is written out (`var t, v = ..; if (is_err_result(t) == 1) { return Err(v); }`): at 6.7.18 `f()?` on a #must_use
-# function warns that the result is discarded, and `cyrius test` must be warning-free. A refusal costs one level test
-# unless DEBUG is on; then it first reports Rust's Display text of the error it stands for (`invalid parameter: km = 0
-# (must be > 0)`) as one sakshi event (ADR 0002 row 1; `_ry_fail_f`, src/error.cyr). The text is built in a stack
-# buffer, so a refusal never allocates.
+# The validators return a value-form Result, Ok(0) or Err(code) (src/error.cyr), so a caller writes them as Rust does:
+# `_ry_guard_finite(name, value)?;`. A refusal costs one level test unless DEBUG is on; then it first reports Rust's
+# Display text of the error it stands for (`invalid parameter: km = 0 (must be > 0)`) as one sakshi event (ADR 0002 row
+# 1; `_ry_fail_f`, src/error.cyr). The text is built in a stack buffer, so a refusal never allocates.
 
 # Rejects NaN and ±inf: Ok(0), or Err(RY_ERR_NON_FINITE). Mirrors `guard::finite`.
 #must_use
@@ -30,8 +28,7 @@ fn _ry_guard_finite(name, value: f64): Result {
 # Err(RY_ERR_NEGATIVE_CONCENTRATION) below 0 (−0 passes, as `-0.0 < 0.0` is false). Mirrors `guard::non_negative`.
 #must_use
 fn _ry_guard_non_negative(name, value: f64): Result {
-    var ft, fv = _ry_guard_finite(name, value);
-    if (is_err_result(ft) == 1) { return Err(fv); }
+    _ry_guard_finite(name, value)?;
     if (value < 0.0) {
         return Err(_ry_fail_f(RY_ERR_NEGATIVE_CONCENTRATION, name, value, 0, 0, 0.0));
     }
@@ -42,8 +39,7 @@ fn _ry_guard_non_negative(name, value: f64): Result {
 # or Err(RY_ERR_INVALID_PARAMETER) at or below 0 (±0 included). Mirrors `guard::positive`.
 #must_use
 fn _ry_guard_positive(name, value: f64): Result {
-    var ft, fv = _ry_guard_finite(name, value);
-    if (is_err_result(ft) == 1) { return Err(fv); }
+    _ry_guard_finite(name, value)?;
     if (value <= 0.0) {
         return Err(_ry_fail_f(RY_ERR_INVALID_PARAMETER, name, value, "must be > 0", 0, 0.0));
     }
@@ -55,8 +51,7 @@ fn _ry_guard_positive(name, value: f64): Result {
 # `!(0.0..=1.0).contains(&value)` is `!(0.0 <= value && value <= 1.0)`.
 #must_use
 fn _ry_guard_fraction(name, value: f64): Result {
-    var ft, fv = _ry_guard_finite(name, value);
-    if (is_err_result(ft) == 1) { return Err(fv); }
+    _ry_guard_finite(name, value)?;
     if (value < 0.0 || value > 1.0) {
         return Err(_ry_fail_f(RY_ERR_INVALID_PARAMETER, name, value, "must be in [0, 1]", 0, 0.0));
     }
@@ -67,8 +62,7 @@ fn _ry_guard_fraction(name, value: f64): Result {
 # Err(RY_ERR_INVALID_PARAMETER) below `min`. Mirrors `guard::at_least`.
 #must_use
 fn _ry_guard_at_least(name, value: f64, min: f64): Result {
-    var ft, fv = _ry_guard_finite(name, value);
-    if (is_err_result(ft) == 1) { return Err(fv); }
+    _ry_guard_finite(name, value)?;
     if (value < min) {
         return Err(_ry_fail_f(RY_ERR_INVALID_PARAMETER, name, value, "must be >= ", 1, min));
     }
@@ -93,7 +87,7 @@ fn _ry_guard_conc(x: f64): f64 {
 }
 
 # Sanitizes a fraction-like input into `[0, 1]`: NaN becomes +0, +inf 1, −inf 0; a zero keeps its sign. Rust's
-# `x.clamp(0.0, 1.0)` is written out, its two comparisons in its order (_ry_clamp's), so there is one call per guard on
+# `x.clamp(0.0, 1.0)` is written out, its two comparisons in its order (f64_clamp's), so there is one call per guard on
 # the tick paths. Mirrors `guard::unit`.
 #must_use
 #pure

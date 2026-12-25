@@ -8,9 +8,7 @@
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 include "src/logging.cyr"
@@ -32,8 +30,8 @@ fn fb(b): f64 {
 
 # NaN (k 0), +inf (1), -inf (2): the non-finite values of Rust's hardening tests.
 fn bad(k): f64 {
-    if (k == 0) { return _ry_nan(); }
-    var inf: f64 = _RY_INF;
+    if (k == 0) { return F64_NAN; }
+    var inf: f64 = F64_INFINITY;
     if (k == 1) { return inf; }
     return -inf;
 }

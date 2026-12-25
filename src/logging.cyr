@@ -37,8 +37,8 @@
 #     }
 #
 # The text is what Rust's fmt layer prints after the level: `<target>: <message> <key>=<value> …`, an f64 in Display
-# form (`src/fmtf.cyr`; Rust's layer writes Debug, `1.0` for `1`: the log format is sakshi's and is not compared). No
-# sakshi span is used: sakshi's span calls never test the level (probe 8: 204 ns filtered out).
+# form (`_ry_sb_f64`; Rust's layer writes Debug, `1.0` for `1`: the log format is sakshi's and is not compared). No
+# sakshi span is used: `sakshi_span_enter` never tests the level (probe 8: 204 ns filtered out).
 
 # The level that lets no event through: lib/log.cyr's LOG_FATAL + 1 (Rust's LevelFilter::OFF).
 const RY_LOG_OFF = 6;
@@ -212,52 +212,46 @@ fn _ry_warn_on(): i64 {
     return sakshi_get_level() >= SK_WARN;
 }
 
-# Starts an event's text, `<target>: <message>` (C strings), in a str_builder over the caller's buffer: header `hdr`
-# (24 bytes) on `buf` of `cap` bytes (_RY_EV_CAP at every event). Returns the builder. The event helpers append with
-# _ry_sb_fit and never grow it: an event allocates nothing, at any value (2.0.1).
+# Starts an event's text, `<target>: <message>` (C strings), in the caller's buffer (_ry_sb_on): header `hdr` (24
+# bytes) on `buf` of `cap` bytes (_RY_EV_CAP at every event). Returns the text. The event helpers append with
+# _ry_sb_fit, which never leaves the buffer: an event allocates nothing, at any value (2.0.1).
 fn _ry_ev(hdr, buf, cap, target, msg): i64 {
     var sb = _ry_sb_on(hdr, buf, cap);
-    _ry_sb_fit(sb, target, strlen(target));
-    _ry_sb_fit(sb, ": ", 2);
-    _ry_sb_fit(sb, msg, strlen(msg));
+    _ry_sb_cstr(sb, target);
+    _ry_sb_cstr(sb, ": ");
+    _ry_sb_cstr(sb, msg);
     return sb;
 }
 
-# Appends the field ` <key>=<x>`, x in Display form (Rust's `dt`, `atp = self.atp`), written first in a 336-byte frame
-# buffer (the longest Display form is 327 bytes).
+# Appends ` <key>=`, the start of a field.
+fn _ry_ev_key(sb, key) {
+    _ry_sb_cstr(sb, " ");
+    _ry_sb_cstr(sb, key);
+    _ry_sb_cstr(sb, "=");
+    return 0;
+}
+
+# Appends the field ` <key>=<x>`, x in Display form (Rust's `dt`, `atp = self.atp`).
 fn _ry_ev_f(sb, key, x: f64) {
-    var hd[24];
-    var v[336];
-    var t = _ry_sb_on(&hd, &v, 336);
-    _ry_fmt_f64_display(t, x);
-    _ry_sb_fit(sb, " ", 1);
-    _ry_sb_fit(sb, key, strlen(key));
-    _ry_sb_fit(sb, "=", 1);
-    _ry_sb_fit(sb, load64(t), load64(t + 8));
+    _ry_ev_key(sb, key);
+    _ry_sb_f64(sb, x);
     return 0;
 }
 
 # Appends the field ` <key>=<n>`, an integer (Rust's `prompt_len = question.len()`, `max_steps`).
 fn _ry_ev_i(sb, key, n) {
-    var hd[24];
-    var v[32];
-    var t = _ry_sb_on(&hd, &v, 32);
-    str_builder_add_int(t, n);
-    _ry_sb_fit(sb, " ", 1);
-    _ry_sb_fit(sb, key, strlen(key));
-    _ry_sb_fit(sb, "=", 1);
-    _ry_sb_fit(sb, load64(t), load64(t + 8));
+    _ry_ev_key(sb, key);
+    _ry_sb_int(sb, n);
     return 0;
 }
 
 # Appends the field ` <key>=true` or ` <key>=false` (Rust's `installed`).
 fn _ry_ev_b(sb, key, b) {
-    _ry_sb_fit(sb, " ", 1);
-    _ry_sb_fit(sb, key, strlen(key));
+    _ry_ev_key(sb, key);
     if (b != 0) {
-        _ry_sb_fit(sb, "=true", 5);
+        _ry_sb_cstr(sb, "true");
     } else {
-        _ry_sb_fit(sb, "=false", 6);
+        _ry_sb_cstr(sb, "false");
     }
     return 0;
 }
@@ -265,9 +259,7 @@ fn _ry_ev_b(sb, key, b) {
 # Appends the field ` <key>=<text>`, the `n` bytes at `p` (Rust's `%` Display of a string: `model = %self.model`), cut
 # at the buffer's end if it does not fit.
 fn _ry_ev_s(sb, key, p, n) {
-    _ry_sb_fit(sb, " ", 1);
-    _ry_sb_fit(sb, key, strlen(key));
-    _ry_sb_fit(sb, "=", 1);
+    _ry_ev_key(sb, key);
     _ry_sb_fit(sb, p, n);
     return 0;
 }

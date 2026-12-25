@@ -10,7 +10,7 @@
 # Names: Rust's crate-private `integrate::<fn>` is `_ry_integrate_<fn>` (src/guard.cyr's rule). The constants are
 # generated (src/constants_private.cyr): `_RY_INTEGRATE_SERIES_MAX` and step_factors' fn-local C1..C4. Every operation
 # is in Rust's order (P9): the parity rows compare the series branch at ≤ 2 ulp (class B, expected 0) and the
-# `exp_m1` branch at 0 ulp against the corrected oracle (class C, ADR 0003; `_ry_cr_expm1`).
+# `exp_m1` branch at 0 ulp against the corrected oracle (class C, ADR 0003; `ganita_f64_expm1_cr`).
 
 # Step factors for `y = k·dt >= 0`: `(e^(−y), (1 − e^(−y)) / y)`.
 #
@@ -31,7 +31,7 @@ fn _ry_integrate_step_factors(y: f64): (f64, f64) {
         return (f, g);
     }
     var ny: f64 = -y;
-    var em1: f64 = _ry_cr_expm1(ny);
+    var em1: f64 = ganita_f64_expm1_cr(ny);
     var fe: f64 = 1.0 + em1;
     var nem1: f64 = -em1;
     var ge: f64 = nem1 / y;
@@ -79,6 +79,6 @@ fn _ry_integrate_activate(x: f64, on: f64, off: f64, dt: f64): f64 {
     var y: f64 = total * dt;
     var f, g = _ry_integrate_step_factors(y);
     var a: f64 = x * f + on * dt * g;
-    var r: f64 = _ry_min(a, 1.0);
+    var r: f64 = f64_min(a, 1.0);
     return r;
 }

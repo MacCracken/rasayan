@@ -126,7 +126,7 @@ fn ry_amino_catab_config_default(out: *RyAminoCatabConfig) {
 
 # Fills *out with the zero flux (every field +0). Mirrors the derived `AminoCatabFlux::default()`.
 fn ry_amino_catab_flux_default(out: *RyAminoCatabFlux) {
-    _ry_zero_words(out, sizeof(RyAminoCatabFlux) / 8);
+    memset(out, 0, sizeof(RyAminoCatabFlux));
     return 0;
 }
 
@@ -151,18 +151,12 @@ fn ry_carbon_skeleton_output_validate(p: *RyCarbonSkeletonOutput): Result {
     var suc: f64 = p.succinyl_coa;
     var fum: f64 = p.fumarate;
     var oaa: f64 = p.oxaloacetate;
-    var t1, v1 = _ry_guard_non_negative("carbon_routing.pyruvate", pyr);
-    if (is_err_result(t1) == 1) { return Err(v1); }
-    var t2, v2 = _ry_guard_non_negative("carbon_routing.acetyl_coa", acc);
-    if (is_err_result(t2) == 1) { return Err(v2); }
-    var t3, v3 = _ry_guard_non_negative("carbon_routing.alpha_kg", akg);
-    if (is_err_result(t3) == 1) { return Err(v3); }
-    var t4, v4 = _ry_guard_non_negative("carbon_routing.succinyl_coa", suc);
-    if (is_err_result(t4) == 1) { return Err(v4); }
-    var t5, v5 = _ry_guard_non_negative("carbon_routing.fumarate", fum);
-    if (is_err_result(t5) == 1) { return Err(v5); }
-    var t6, v6 = _ry_guard_non_negative("carbon_routing.oxaloacetate", oaa);
-    if (is_err_result(t6) == 1) { return Err(v6); }
+    _ry_guard_non_negative("carbon_routing.pyruvate", pyr)?;
+    _ry_guard_non_negative("carbon_routing.acetyl_coa", acc)?;
+    _ry_guard_non_negative("carbon_routing.alpha_kg", akg)?;
+    _ry_guard_non_negative("carbon_routing.succinyl_coa", suc)?;
+    _ry_guard_non_negative("carbon_routing.fumarate", fum)?;
+    _ry_guard_non_negative("carbon_routing.oxaloacetate", oaa)?;
     var sum: f64 = ry_carbon_skeleton_output_total(p);
     var off: f64 = f64_abs(sum - 1.0);
     if (_ry_is_finite(sum) == 0 || off > 0.01) {
@@ -183,8 +177,7 @@ fn ry_amino_catab_state_validate(p: *RyAminoCatabState): Result {
     var k = 0;
     while (k < 3) {
         var value: f64 = load64(w + 8 * k);
-        var t, v = _ry_guard_non_negative(name, value);
-        if (is_err_result(t) == 1) { return Err(v); }
+        _ry_guard_non_negative(name, value)?;
         name = name + strlen(name) + 1;
         k = k + 1;
     }
@@ -204,23 +197,15 @@ fn ry_amino_catab_config_validate(p: *RyAminoCatabConfig): Result {
     var gk: f64 = p.gdh_km_glutamate;
     var tka: f64 = p.transaminase_km_alpha_kg;
     var nk: f64 = p.nh4_clearance_km;
-    var t1, v1 = _ry_guard_non_negative("transaminase_vmax", tv);
-    if (is_err_result(t1) == 1) { return Err(v1); }
-    var t2, v2 = _ry_guard_non_negative("gdh_vmax", gv);
-    if (is_err_result(t2) == 1) { return Err(v2); }
-    var t3, v3 = _ry_guard_non_negative("nh4_clearance_rate", nr);
-    if (is_err_result(t3) == 1) { return Err(v3); }
-    var t4, v4 = _ry_guard_positive("transaminase_km", tk);
-    if (is_err_result(t4) == 1) { return Err(v4); }
-    var t5, v5 = _ry_guard_positive("gdh_km_glutamate", gk);
-    if (is_err_result(t5) == 1) { return Err(v5); }
-    var t6, v6 = _ry_guard_positive("transaminase_km_alpha_kg", tka);
-    if (is_err_result(t6) == 1) { return Err(v6); }
-    var t7, v7 = _ry_guard_positive("nh4_clearance_km", nk);
-    if (is_err_result(t7) == 1) { return Err(v7); }
+    _ry_guard_non_negative("transaminase_vmax", tv)?;
+    _ry_guard_non_negative("gdh_vmax", gv)?;
+    _ry_guard_non_negative("nh4_clearance_rate", nr)?;
+    _ry_guard_positive("transaminase_km", tk)?;
+    _ry_guard_positive("gdh_km_glutamate", gk)?;
+    _ry_guard_positive("transaminase_km_alpha_kg", tka)?;
+    _ry_guard_positive("nh4_clearance_km", nk)?;
     var w = p;
-    var t8, v8 = ry_carbon_skeleton_output_validate(w + 32);
-    if (is_err_result(t8) == 1) { return Err(v8); }
+    ry_carbon_skeleton_output_validate(w + 32)?;
     return Ok(0);
 }
 
@@ -236,7 +221,7 @@ fn ry_amino_catab_config_validate(p: *RyAminoCatabConfig): Result {
 fn ry_amino_catab_state_tick(p: *RyAminoCatabState, c: *RyAminoCatabConfig, alpha_kg_in: f64, nad_in: f64, dt: f64,
   out: *RyAminoCatabFlux) {
     if (_ry_guard_valid_dt(dt) == 0) {
-        _ry_zero_words(out, sizeof(RyAminoCatabFlux) / 8);
+        memset(out, 0, sizeof(RyAminoCatabFlux));
         return 0;
     }
     var alpha_kg: f64 = _ry_guard_conc(alpha_kg_in);
@@ -248,7 +233,7 @@ fn ry_amino_catab_state_tick(p: *RyAminoCatabState, c: *RyAminoCatabConfig, alph
     }
     var nh4: f64 = p.ammonium;
     var nad_scaled: f64 = nad_ratio / RY_RESTING_NAD_RATIO;
-    var nad_factor: f64 = _ry_min(nad_scaled, RY_MAX_NAD_FACTOR);
+    var nad_factor: f64 = f64_min(nad_scaled, RY_MAX_NAD_FACTOR);
     # Transamination: AA + α-KG → keto acid + glutamate (ping-pong).
     var v_transam: f64 = ry_ping_pong(aa, alpha_kg, c.transaminase_vmax, c.transaminase_km, c.transaminase_km_alpha_kg);
     # Oxidative deamination: glutamate → α-KG + NH4+ + NADH, GDH driven by NAD+.
@@ -257,7 +242,7 @@ fn ry_amino_catab_state_tick(p: *RyAminoCatabState, c: *RyAminoCatabConfig, alph
     # The NH4+ sink (urea cycle / glutamine synthetase), with no ATP charged.
     var v_clearance: f64 = ry_michaelis_menten(nh4, c.nh4_clearance_rate, c.nh4_clearance_km);
     # The pools, each transfer capped at the pool it drains.
-    var transam_pool: f64 = _ry_min(aa, alpha_kg);
+    var transam_pool: f64 = f64_min(aa, alpha_kg);
     var transaminated: f64 = _ry_guard_take(v_transam * dt, transam_pool);
     aa = aa - transaminated;
     glu = glu + transaminated;

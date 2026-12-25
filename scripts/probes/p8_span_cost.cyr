@@ -1,19 +1,19 @@
 # Probe 8 (port plan §4 step 9; ushma's probe 8): what sakshi instrumentation costs around a ~2 ns function, Rust's
 # `enzyme::michaelis_menten`. Rust 1.2.0 emits `tracing::trace!` events (18 ticks; `debug!` in pathway's
 # run_to_steady_state and in ai) and opens no span anywhere; with no subscriber or the level filtered out, a
-# `trace!` is a load and a compare of tracing's global max level. sakshi's span calls never test the level (they read
-# the clock, push the span stack and emit every time); its log calls test it inside. Each variant wraps MM, 10^6 calls:
+# `trace!` is a load and a compare of tracing's global max level. `sakshi_span_enter` and `_exit` never test the level
+# (they read the clock, push the span stack and emit every time); sakshi's log calls test it inside. Each variant wraps
+# MM, 10^6 calls:
 # - plain MM;
 # - a raw sakshi span (enter + exit), the level at INFO (filtered out) and at TRACE (into the ring buffer);
 # - a level-gated span helper (ushma's `_us_span_enter` shape: `if (sakshi_get_level() >= SK_TRACE)` first), off/on;
 # - the same gate on a level the library caches in its own global (no call), off;
 # - a raw `sakshi_trace` event (sakshi tests the level inside), off;
 # - a level-gated event helper (the gate first, then sakshi_trace), off and on.
-# sakshi 2.5.10 is lib/sakshi.cyr: the pinned toolchain's at part 3a, vendored and locked through [deps] stdlib since
-# part 3b (byte-identical). Output goes to sakshi's ring buffer, its cheapest target.
+# sakshi is lib/sakshi.cyr, vendored and locked through [deps] stdlib: 2.5.10 when probe 8 was recorded, 2.7.1 in 2.1.0.
+# Output goes to sakshi's ring buffer, its cheapest target.
 #
 #   cyrius build scripts/probes/p8_span_cost.cyr build/p8 && ./build/p8
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
 include "lib/bench.cyr"
 include "lib/sakshi.cyr"

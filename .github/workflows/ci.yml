@@ -24,13 +24,15 @@ jobs:
         # the pin and hand it to the canonical upstream installer, which
         # fetches + lays out $HOME/.cyrius/{bin,lib}. Do NOT hand-roll
         # curl+tar+cp — scripts/install.sh is the supported entry point
-        # (matches patra / sigil).
+        # (matches patra / sigil). Fetched to a file first: piped straight
+        # into sh, a failed fetch would run nothing and still pass.
         run: |
           set -e
           CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
           echo "Installing Cyrius $CYRIUS_VERSION"
-          curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
-            CYRIUS_VERSION="$CYRIUS_VERSION" sh
+          curl -sSf --retry 5 --retry-all-errors -o "$RUNNER_TEMP/install.sh" \
+            https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh
+          CYRIUS_VERSION="$CYRIUS_VERSION" sh "$RUNNER_TEMP/install.sh"
           echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
 
       - name: Resolve dependencies
@@ -94,5 +96,5 @@ jobs:
       - name: Class C and T rows against a second MPFR model
         run: python3 -I -B scripts/oracle/mpfr_ref.py --check .
 
-      - name: src/mathx_data.cyr current
-        run: python3 -I -B scripts/oracle/mathx_tables.py --check
+      - name: tests/rounding_data.cyr current
+        run: python3 -I -B scripts/oracle/rounding_cases.py --check

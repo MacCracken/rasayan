@@ -6,7 +6,7 @@
 # (~240 ns per start/stop pair on x86_64 Linux). See lib/bench.cyr header for
 # the full overhead-vs-batching guidance.
 #
-# M0 part 2c-2: the correctly rounded primitives (src/mathx.cyr, ADR 0003) beside the stdlib functions they replace
+# M0 part 2c-2: the correctly rounded functions (ganita's, ADR 0003) beside the plain stdlib functions they replace
 # (the harness's shadow lines; docs/development/port-parity.md §2c, §2f). Each loop walks its argument over a range
 # rasayan calls the function on, so the fast path's table index varies; every result goes into a sum that is kept.
 # The Rust twins arrive with each milestone.
@@ -14,13 +14,11 @@
 # M1 part 1: the guard layer and the integrators (src/guard.cyr, src/integrate.cyr). They are crate-private in Rust and
 # inlined into every tick, so no Rust benchmark measures them alone: these are the Cyrius baseline the ticks' twins
 # (M2 on) build on. Each integrator runs on both sides of SERIES_MAX: a real-time step (k·dt = 0.01, the Estrin
-# series) and a coarse one (k·dt = 5, _ry_cr_expm1).
+# series) and a coarse one (k·dt = 5, ganita_f64_expm1_cr).
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 include "src/integrate.cyr"
@@ -88,14 +86,14 @@ fn _bn_keep(s: f64) {
     return 0;
 }
 
-# n calls of exp over [-20, 20): _ry_cr_exp (which = 0) or the f64_exp builtin (1).
+# n calls of exp over [-20, 20): ganita_f64_exp_cr (which = 0) or the f64_exp builtin (1).
 fn _bn_exp(which, n): i64 {
     var x: f64 = -20.0;
     var s: f64 = 0.0;
     var i = 0;
     while (i < n) {
         if (which == 0) {
-            var r0: f64 = _ry_cr_exp(x);
+            var r0: f64 = ganita_f64_exp_cr(x);
             s = s + r0;
         } else {
             var r1: f64 = f64_exp(x);
@@ -109,14 +107,14 @@ fn _bn_exp(which, n): i64 {
     return 0;
 }
 
-# n calls of ln over [0.001, 1000): _ry_cr_ln (which = 0) or the f64_ln builtin (1).
+# n calls of ln over [0.001, 1000): ganita_f64_ln_cr (which = 0) or the f64_ln builtin (1).
 fn _bn_ln(which, n): i64 {
     var x: f64 = 0.001;
     var s: f64 = 0.0;
     var i = 0;
     while (i < n) {
         if (which == 0) {
-            var r0: f64 = _ry_cr_ln(x);
+            var r0: f64 = ganita_f64_ln_cr(x);
             s = s + r0;
         } else {
             var r1: f64 = f64_ln(x);
@@ -130,7 +128,7 @@ fn _bn_ln(which, n): i64 {
     return 0;
 }
 
-# n calls of expm1 over [-40, 0), the integrators' `(-y).exp_m1()` branch: _ry_cr_expm1 (which = 0) or ganita's
+# n calls of expm1 over [-40, 0), the integrators' `(-y).exp_m1()` branch: ganita_f64_expm1_cr (which = 0) or ganita's
 # private _gn_expm1 (1), the stdlib's only expm1.
 fn _bn_expm1(which, n): i64 {
     var x: f64 = -40.0;
@@ -138,7 +136,7 @@ fn _bn_expm1(which, n): i64 {
     var i = 0;
     while (i < n) {
         if (which == 0) {
-            var r0: f64 = _ry_cr_expm1(x);
+            var r0: f64 = ganita_f64_expm1_cr(x);
             s = s + r0;
         } else {
             var r1: f64 = _gn_expm1(x);
@@ -152,7 +150,7 @@ fn _bn_expm1(which, n): i64 {
     return 0;
 }
 
-# n calls of pow, x over [0.5, 10) and y over [0.5, 5) (Hill and Q10 exponents): _ry_cr_pow (which = 0) or
+# n calls of pow, x over [0.5, 10) and y over [0.5, 5) (Hill and Q10 exponents): ganita_f64_pow_cr (which = 0) or
 # ganita_f64_pow (1).
 fn _bn_pow(which, n): i64 {
     var x: f64 = 0.5;
@@ -161,7 +159,7 @@ fn _bn_pow(which, n): i64 {
     var i = 0;
     while (i < n) {
         if (which == 0) {
-            var r0: f64 = _ry_cr_pow(x, y);
+            var r0: f64 = ganita_f64_pow_cr(x, y);
             s = s + r0;
         } else {
             var r1: f64 = ganita_f64_pow(x, y);
@@ -302,7 +300,7 @@ fn _bn_fmt(which, n): i64 {
         if (which == 0) {
             _ry_jw_f64(a, sb, x);
         } else {
-            if (_ry_jw_reserve(a, sb, 400) == 0) { _ry_fmt_f64_display(sb, x); }
+            fmt_float_display_a(a, sb, x);
         }
         total = total + load64(sb + 8);
         x = x * 1.0137;
@@ -842,7 +840,7 @@ fn _bn_tca(name, kind, n): i64 {
             var pyr: f64 = g.pyruvate;
             ry_tca_state_tick(&s, &c, pyr, 6.0, 0.5, 700.0, 0.01, &f);
             var left: f64 = g.pyruvate - f.pyruvate_consumed;
-            var kept: f64 = _ry_max(left, 0.0);
+            var kept: f64 = f64_max(left, 0.0);
             g.pyruvate = kept;
         }
         var nadh: f64 = f.nadh_produced;
@@ -891,7 +889,7 @@ fn _bn_etc(name, kind, n): i64 {
             var pyr: f64 = g.pyruvate;
             ry_tca_state_tick(&t, &tc, pyr, 6.0, 0.5, 700.0, 0.01, &tf);
             var left: f64 = g.pyruvate - tf.pyruvate_consumed;
-            var kept: f64 = _ry_max(left, 0.0);
+            var kept: f64 = f64_max(left, 0.0);
             g.pyruvate = kept;
             var nadh: f64 = gf.nadh_produced + tf.nadh_produced;
             var fadh2: f64 = tf.fadh2_produced;
@@ -1345,13 +1343,13 @@ fn main(): i64 {
     while (i < 1000000) { bench_noop(); i = i + 1; }
     bench_batch_stop(b, 1000000);
     bench_report(b);
-    _bn_math("mathx/cr_exp", 0, 0, 1000000);
+    _bn_math("ganita/exp_cr", 0, 0, 1000000);
     _bn_math("stdlib/f64_exp", 0, 1, 1000000);
-    _bn_math("mathx/cr_ln", 1, 0, 1000000);
+    _bn_math("ganita/ln_cr", 1, 0, 1000000);
     _bn_math("stdlib/f64_ln", 1, 1, 1000000);
-    _bn_math("mathx/cr_expm1", 2, 0, 1000000);
+    _bn_math("ganita/expm1_cr", 2, 0, 1000000);
     _bn_math("stdlib/_gn_expm1", 2, 1, 1000000);
-    _bn_math("mathx/cr_pow", 3, 0, 1000000);
+    _bn_math("ganita/pow_cr", 3, 0, 1000000);
     _bn_math("stdlib/ganita_f64_pow", 3, 1, 1000000);
     _bn_int("integrate/relax series", 0, 0.01, 1000000);
     _bn_int("integrate/relax expm1", 0, 5.0, 1000000);

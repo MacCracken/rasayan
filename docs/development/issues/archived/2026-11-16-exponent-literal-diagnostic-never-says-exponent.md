@@ -1,12 +1,19 @@
-# An exponent literal (`1e-14`) is refused with a misleading warning and an error that never says "exponent" — open
+# An exponent literal (`1e-14`) is refused with a misleading warning and an error that never says "exponent" — RESOLVED
 
-**Status:** 🟡 **OPEN** — verified on cyrius 6.7.18 (x86_64), 2026-11-16. The repro exits 1.
+**Status:** ✅ **RESOLVED** in cyrius 6.7.20 (closed here with rasayan 2.1.0). Was 🟡 **OPEN** — verified on cyrius
+6.7.18 (x86_64), 2026-11-16. The repro exits 1.
 **Placement:** unpinned — 6.x-line backlog.
 **Discovered:** 2026-11-16, by rasayan's Rust → Cyrius port (M0 step 9, probe 12, trap 10;
 `rasayan/docs/development/port-parity.md` §3).
 **Reporter:** rasayan 2.0.0 port.
 **Severity:** **Low.** The build fails, so nothing computes wrong; the diagnostics send the reader the wrong way.
 **Affects:** cycc 6.7.18.
+
+## How it was closed
+
+The error is *exponent notation is not supported in literals - write the value positionally (1e-14 is
+0.00000000000001)*, with the literal's own column. The form itself is still refused. The reproducer was run again for
+2.1.0 on 6.7.24 and exits 0; `scripts/probes/run.sh` checks the new text (rasayan 2.1.0).
 
 ## Summary
 

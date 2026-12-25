@@ -4,13 +4,12 @@
 # 1000.0) as u32`) compute them, each behind `guard::valid_dt`. Rust's counts come from
 # scripts/oracle/src/bin/probe_substeps.rs (build/probe-substeps/substeps.txt: `model dt n raw`, n = the tick's
 # sub-steps, 0 for a refused dt; raw = the count expression without the guard). Every row is checked twice: with
-# the port's idiom (the §0.8 helpers `_ry_f64_to_u32` and `_ry_clamp`, the builtin `f64_ceil`) and, as a shadow
-# line, with the bare `f64_to` in place of `_ry_f64_to_u32`.
+# the port's idiom (the §0.8 helpers `f64_to_u32_sat` and `f64_clamp`, the builtin `f64_ceil`) and, as a shadow
+# line, with the bare `f64_to` in place of `f64_to_u32_sat`.
 #
 #   cargo run --release --locked --manifest-path scripts/oracle/Cargo.toml --bin probe_substeps
 #   cyrius build scripts/probes/p1_substeps.cyr build/p1 && ./build/p1      # also --aarch64 (qemu), --win (wine)
 include "src/constants.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
 include "scripts/probes/probe_io.cyr"
 
@@ -26,7 +25,7 @@ fn p1_valid_dt(dt: f64): i64 {
 #must_use
 fn p1_to_u32(x: f64, naive): i64 {
     if (naive == 1) { return f64_to(x); }
-    return _ry_f64_to_u32(x);
+    return f64_to_u32_sat(x);
 }
 
 # pathway.rs tick_in, without the guard: `let wanted = (dt / NETWORK_MAX_SUBSTEP).ceil();` then
@@ -51,7 +50,7 @@ fn p1_clamped_raw(dt: f64, h: f64, cap, naive): i64 {
     var ratio: f64 = dt / h;
     var up: f64 = f64_ceil(ratio);
     var top: f64 = f64_from(cap);
-    var c: f64 = _ry_clamp(up, 1.0, top);
+    var c: f64 = f64_clamp(up, 1.0, top);
     return p1_to_u32(c, naive);
 }
 

@@ -82,14 +82,11 @@ fn ry_nuclear_receptor_state_validate(p: *RyNuclearReceptorState): Result {
     var k = 0;
     while (k < 3) {
         var value: f64 = load64(w + 8 * k);
-        var t = 0;
-        var v = 0;
         if (k == 2) {
-            t, v = _ry_guard_non_negative(name, value);
+            _ry_guard_non_negative(name, value)?;
         } else {
-            t, v = _ry_guard_fraction(name, value);
+            _ry_guard_fraction(name, value)?;
         }
-        if (is_err_result(t) == 1) { return Err(v); }
         name = name + strlen(name) + 1;
         k = k + 1;
     }
@@ -102,7 +99,7 @@ fn ry_nuclear_receptor_state_validate(p: *RyNuclearReceptorState): Result {
 #pure
 fn ry_nuclear_receptor_state_free_receptor(p: *RyNuclearReceptorState): f64 {
     var rest: f64 = 1.0 - p.bound_cytoplasmic - p.nuclear_active;
-    var r: f64 = _ry_max(rest, 0.0);
+    var r: f64 = f64_max(rest, 0.0);
     return r;
 }
 
@@ -115,14 +112,11 @@ fn ry_nuclear_receptor_config_validate(p: *RyNuclearReceptorConfig): Result {
     var k = 0;
     while (k < 7) {
         var value: f64 = load64(w + 8 * k);
-        var t = 0;
-        var v = 0;
         if (k == 1) {
-            t, v = _ry_guard_positive(name, value);
+            _ry_guard_positive(name, value)?;
         } else {
-            t, v = _ry_guard_non_negative(name, value);
+            _ry_guard_non_negative(name, value)?;
         }
-        if (is_err_result(t) == 1) { return Err(v); }
         name = name + strlen(name) + 1;
         k = k + 1;
     }
@@ -151,7 +145,7 @@ fn ry_nuclear_receptor_state_tick(p: *RyNuclearReceptorState, c: *RyNuclearRecep
     var k_bind: f64 = ry_michaelis_menten(hormone, c.binding_vmax, c.binding_km);
     var free: f64 = ry_nuclear_receptor_state_free_receptor(p);
     var y: f64 = k_bind * dt;
-    var share: f64 = _ry_min(y, 1.0);
+    var share: f64 = f64_min(y, 1.0);
     var bind: f64 = free * share;
     # The bound complex: dissociation (→ free) and translocation (→ nucleus), together capped at the bound pool.
     var bound: f64 = p.bound_cytoplasmic;
@@ -159,14 +153,14 @@ fn ry_nuclear_receptor_state_tick(p: *RyNuclearReceptorState, c: *RyNuclearRecep
     var translocate: f64 = c.translocation_rate * bound * dt;
     var leaving: f64 = dissoc + translocate;
     if (leaving > bound && leaving > 0.0) {
-        var room: f64 = _ry_max(bound, 0.0);
+        var room: f64 = f64_max(bound, 0.0);
         var s: f64 = room / leaving;
         dissoc = dissoc * s;
         translocate = translocate * s;
     }
     # Nuclear export: nucleus → free pool, capped at the nuclear pool.
     var ye: f64 = c.export_rate * dt;
-    var we: f64 = _ry_min(ye, 1.0);
+    var we: f64 = f64_min(ye, 1.0);
     var export: f64 = p.nuclear_active * we;
     # Gene expression (the delayed output), driven by the start-of-step nuclear level.
     var v_transcribe: f64 = c.transcription_rate * p.nuclear_active;

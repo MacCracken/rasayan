@@ -135,7 +135,7 @@ fn ry_etc_config_default(out: *RyEtcConfig) {
 
 # Fills *out with the zero flux (every field +0). Mirrors the derived `EtcFlux::default()`.
 fn ry_etc_flux_default(out: *RyEtcFlux) {
-    _ry_zero_words(out, sizeof(RyEtcFlux) / 8);
+    memset(out, 0, sizeof(RyEtcFlux));
     return 0;
 }
 
@@ -160,8 +160,7 @@ fn ry_etc_state_validate(p: *RyEtcState): Result {
     var k = 0;
     while (k < 3) {
         var value: f64 = load64(w + 8 * k);
-        var t, v = _ry_guard_fraction(name, value);
-        if (is_err_result(t) == 1) { return Err(v); }
+        _ry_guard_fraction(name, value)?;
         name = name + strlen(name) + 1;
         k = k + 1;
     }
@@ -179,11 +178,9 @@ fn _ry_etc_config_check(p: *RyEtcConfig, rule): Result {
         if (load8(_RY_ETC_CONFIG_RULES + k) == rule) {
             var value: f64 = load64(w + 8 * k);
             if (rule == 118) {
-                var t, v = _ry_guard_non_negative(name, value);
-                if (is_err_result(t) == 1) { return Err(v); }
+                _ry_guard_non_negative(name, value)?;
             } else {
-                var tp, vp = _ry_guard_positive(name, value);
-                if (is_err_result(tp) == 1) { return Err(vp); }
+                _ry_guard_positive(name, value)?;
             }
         }
         name = name + strlen(name) + 1;
@@ -199,21 +196,17 @@ fn _ry_etc_config_check(p: *RyEtcConfig, rule): Result {
 # order. Mirrors `EtcConfig::validate`.
 #must_use
 fn ry_etc_config_validate(p: *RyEtcConfig): Result {
-    var t1, v1 = _ry_etc_config_check(p, 118);
-    if (is_err_result(t1) == 1) { return Err(v1); }
-    var t2, v2 = _ry_etc_config_check(p, 107);
-    if (is_err_result(t2) == 1) { return Err(v2); }
+    _ry_etc_config_check(p, 118)?;
+    _ry_etc_config_check(p, 107)?;
     var threshold: f64 = p.atp_synthase_pmf_threshold;
-    var t3, v3 = _ry_guard_fraction("atp_synthase_pmf_threshold", threshold);
-    if (is_err_result(t3) == 1) { return Err(v3); }
+    _ry_guard_fraction("atp_synthase_pmf_threshold", threshold)?;
     if (threshold >= 1.0) {
         var code = _ry_fail_f(RY_ERR_INVALID_PARAMETER, "atp_synthase_pmf_threshold", threshold, "must be < 1", 0, 0.0);
         return Err(code);
     }
     var per_nadh: f64 = p.h_per_nadh;
     var per_fadh2: f64 = p.h_per_fadh2;
-    var t4, v4 = _ry_guard_at_least("h_per_nadh", per_nadh, per_fadh2);
-    if (is_err_result(t4) == 1) { return Err(v4); }
+    _ry_guard_at_least("h_per_nadh", per_nadh, per_fadh2)?;
     return Ok(0);
 }
 
@@ -226,11 +219,11 @@ fn _ry_etc_config_pump_stoichiometry(c: *RyEtcConfig): (f64, f64, f64) {
     var per_nadh: f64 = c.h_per_nadh;
     var per_fadh2: f64 = c.h_per_fadh2;
     var d: f64 = per_nadh - per_fadh2;
-    var ci: f64 = _ry_max(d, 0.0);
+    var ci: f64 = f64_max(d, 0.0);
     var third: f64 = per_fadh2 / 3.0;
-    var civ: f64 = _ry_max(third, 0.0);
+    var civ: f64 = f64_max(third, 0.0);
     var rest: f64 = per_fadh2 - civ;
-    var ciii: f64 = _ry_max(rest, 0.0);
+    var ciii: f64 = f64_max(rest, 0.0);
     return (ci, ciii, civ);
 }
 
@@ -260,7 +253,7 @@ fn _ry_etc_state_complex_i_capacity(p: *RyEtcState, c: *RyEtcConfig): f64 {
 # consume exactly the backward-Euler amount, stable for any dt. Mirrors the crate-private `EtcState::step`.
 fn _ry_etc_state_step(p: *RyEtcState, c: *RyEtcConfig, d: *_RyEtcDrive, dt: f64, out: *RyEtcFlux) {
     if (_ry_guard_valid_dt(dt) == 0) {
-        _ry_zero_words(out, sizeof(RyEtcFlux) / 8);
+        memset(out, 0, sizeof(RyEtcFlux));
         return 0;
     }
     var nc_in: f64 = d.nadh_conc;
@@ -314,15 +307,15 @@ fn _ry_etc_state_step(p: *RyEtcState, c: *RyEtcConfig, d: *_RyEtcDrive, dt: f64,
     var a_civ: f64 = _ry_guard_take(v_civ * dt, cytc);
     cytc = cytc - a_civ;
     var cytc_room: f64 = 1.0 - cytc;
-    var ciii_pool: f64 = _ry_min(qh2, cytc_room);
+    var ciii_pool: f64 = f64_min(qh2, cytc_room);
     var a_ciii: f64 = _ry_guard_take(v_ciii * dt, ciii_pool);
     qh2 = qh2 - a_ciii;
     cytc = cytc + a_ciii;
     var q_room: f64 = 1.0 - qh2;
-    var ci_pool: f64 = _ry_min(nadh_avail, q_room);
+    var ci_pool: f64 = f64_min(nadh_avail, q_room);
     var a_ci: f64 = _ry_guard_take(v_ci * dt, ci_pool);
     qh2 = qh2 + a_ci;
-    var cii_in: f64 = _ry_min(fadh2, cii_capacity);
+    var cii_in: f64 = f64_min(fadh2, cii_capacity);
     var q_left: f64 = 1.0 - qh2;
     var a_cii: f64 = _ry_guard_take(cii_in, q_left);
     qh2 = qh2 + a_cii;

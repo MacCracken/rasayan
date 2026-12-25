@@ -1,4 +1,4 @@
-# json.cyr — the shared JSON helpers behind every rasayan type's codec (P7, ADR 0004 and its amendment).
+# json.cyr — the shared JSON helpers behind every rasayan type's codec (P7, ADR 0004 and its amendments).
 #
 # rasayan writes the documents serde_json 1.0.154 writes for the Rust crate's 69 serializable types, so a Rust
 # program's JSON (saved states and configs, MCP tool results) passes through unchanged. tests/golden/json.tsv pins
@@ -7,12 +7,10 @@
 #
 # ── writers ──
 # Each appends to a str_builder `sb` and takes the allocator `a` the builder grows on (lib/alloc.cyr; `default_alloc()`
-# for a builder from str_builder_new), as lib/str.cyr's `_a` forms do. It first reserves room for the most it can
-# write through the non-aborting grow (`_sb_grow_a`), then writes: once the room is there, the puts underneath (the
-# vendored printer's, lib/str.cyr's escaper's) never grow the builder, so they never reach lib/str.cyr's `_sb_die`,
-# which exits the process when a grow is refused (ADR 0004's amendment; rasayan's addendum to the open vec issue).
-# Each returns 0, or -1 when the room was refused, having written nothing; a codec ORs the results and returns
-# Err(RY_ERR_OUT_OF_MEMORY) for a nonzero total:
+# for a builder from str_builder_new), as lib/str.cyr's `_a` forms do. A write of one piece is the stdlib's `_a` form,
+# which answers -1 when the grow is refused; one of several pieces first reserves room for all of them, so a refusal
+# leaves none of it written. Never the plain forms: they end the process when a grow is refused. Each returns 0, or -1
+# having written nothing; a codec ORs the results and returns Err(RY_ERR_OUT_OF_MEMORY) for a nonzero total:
 #
 #     var e = _ry_jw_byte(a, sb, 123);
 #     e = e | _ry_jw_key(a, sb, "atp", 1);
@@ -20,14 +18,14 @@
 #     e = e | _ry_jw_byte(a, sb, 125);
 #     if (e != 0) { return Err(RY_ERR_OUT_OF_MEMORY); }
 #
-# The forms are serde_json's: an f64 by fmtf's serde_json form (`null` for NaN and ±inf: serde_json writes them so and
-# refuses them on read); a string with serde_json's escapes (`\"` `\\` `\b` `\t` `\n` `\f` `\r`, `\u00xx` in lowercase
-# hex for the other bytes below 0x20, everything else, DEL and UTF-8 included, as is); a char as a one-character
-# string; integers in decimal, a usize as unsigned; None as `null`; a fixed array as a JSON array; a unit enum variant
-# as its name in quotes.
+# The forms are serde_json's: an f64 by lib/float_text.cyr's serde_json form (`null` for NaN and ±inf: serde_json
+# writes them so and refuses them on read); a string with serde_json's escapes (`\"` `\\` `\b` `\t` `\n` `\f` `\r`,
+# `\u00xx` in lowercase hex for the other bytes below 0x20, everything else, DEL and UTF-8 included, as is); a char as a
+# one-character string; integers in decimal, a usize as unsigned; None as `null`; a fixed array as a JSON array; a unit
+# enum variant as its name in quotes.
 
-# The most bytes fmtf's serde_json form writes for one f64 (24: `-2.2250738585072014e-308`), rounded up.
-const _RY_JW_F64_MAX = 32;
+# The most bytes one f64's serde_json text takes (`-2.2250738585072014e-308`).
+const _RY_JW_F64_MAX = 24;
 
 # Reserves room for `n` more bytes in `sb` on allocator `a`: 0, or -1 when the allocator refused it.
 #must_use
@@ -38,9 +36,7 @@ fn _ry_jw_reserve(a, sb, n): i64 {
 
 # Appends the byte `c` (`{`, `}`, `[`, `]`, `,`). 0, or -1.
 fn _ry_jw_byte(a, sb, c): i64 {
-    if (_ry_jw_reserve(a, sb, 1) != 0) { return 0 - 1; }
-    str_builder_putc(sb, c);
-    return 0;
+    return str_builder_putc_a(a, sb, c);
 }
 
 # Appends `"name":` (C string `name`, a Rust field name: no escapes needed), preceded by a comma unless `first` is 1.
@@ -48,30 +44,26 @@ fn _ry_jw_byte(a, sb, c): i64 {
 fn _ry_jw_key(a, sb, name, first): i64 {
     var n = strlen(name);
     if (_ry_jw_reserve(a, sb, n + 4) != 0) { return 0 - 1; }
-    if (first != 1) { str_builder_putc(sb, 44); }
-    str_builder_putc(sb, 34);
-    str_builder_add_cstr(sb, name);
-    str_builder_putc(sb, 34);
-    str_builder_putc(sb, 58);
+    if (first != 1) { str_builder_putc_a(a, sb, 44); }
+    str_builder_putc_a(a, sb, 34);
+    str_builder_add_cstr_a(a, sb, name);
+    str_builder_add_cstr_a(a, sb, "\":");
     return 0;
 }
 
 # Appends x as serde_json writes an f64 (`null` for NaN and ±inf). 0, or -1.
 fn _ry_jw_f64(a, sb, x: f64): i64 {
-    if (_ry_jw_reserve(a, sb, _RY_JW_F64_MAX) != 0) { return 0 - 1; }
-    _ry_fmt_f64_json(sb, x);
-    return 0;
+    return fmt_float_serde_a(a, sb, x);
 }
 
 # Appends the `n` bytes at `p` (UTF-8: a Rust String or &str) as a JSON string, escaped as serde_json escapes it.
-# At most 6 bytes per byte plus the quotes. 0, or -1.
+# 0, or -1.
 fn _ry_jw_str(a, sb, p, n): i64 {
-    if (n < 0 || _ry_jw_reserve(a, sb, 6 * n + 2) != 0) { return 0 - 1; }
+    if (n < 0) { return 0 - 1; }
     var t[16];
     store64(&t, p);
     store64(&t + 8, n);
-    str_builder_add_json_str(sb, &t);
-    return 0;
+    return str_builder_add_json_str_a(a, sb, &t);
 }
 
 # Appends a Rust char, the `n` UTF-8 bytes at `p` (1–4), as serde_json writes it: a one-character string. 0, or -1.
@@ -83,32 +75,25 @@ fn _ry_jw_char(a, sb, p, n): i64 {
 # Appends the word `n` as an unsigned decimal (a Rust usize or u32: a usize at or past 2^63 is a negative i64 here).
 # 0, or -1.
 fn _ry_jw_u64(a, sb, n): i64 {
+    if (n >= 0) { return str_builder_add_int_a(a, sb, n); }
     if (_ry_jw_reserve(a, sb, 20) != 0) { return 0 - 1; }
-    if (n >= 0) {
-        str_builder_add_int(sb, n);
-        return 0;
-    }
     # n read unsigned is v = 2^64 + n: write v / 10, then its last digit. (v >> 1) / 5 = v / 10, with the shift made
     # logical by the mask; v - 10 * (v / 10) wraps to the digit.
     var q = ((n >> 1) & 0x7FFFFFFFFFFFFFFF) / 5;
     var d = n - q * 10;
-    str_builder_add_int(sb, q);
-    str_builder_putc(sb, 48 + d);
+    str_builder_add_int_a(a, sb, q);
+    str_builder_putc_a(a, sb, 48 + d);
     return 0;
 }
 
 # Appends the signed integer `n` in decimal (a Rust i32). 0, or -1.
 fn _ry_jw_i64(a, sb, n): i64 {
-    if (_ry_jw_reserve(a, sb, 20) != 0) { return 0 - 1; }
-    str_builder_add_int(sb, n);
-    return 0;
+    return str_builder_add_int_a(a, sb, n);
 }
 
 # Appends `null` (Rust's None). 0, or -1.
 fn _ry_jw_null(a, sb): i64 {
-    if (_ry_jw_reserve(a, sb, 4) != 0) { return 0 - 1; }
-    str_builder_add_cstr(sb, "null");
-    return 0;
+    return str_builder_add_cstr_a(a, sb, "null");
 }
 
 # Appends an Option<f64>: `null` when `has` is 0, else x as an f64. 0, or -1.
@@ -120,21 +105,21 @@ fn _ry_jw_opt_f64(a, sb, has, x: f64): i64 {
 # Appends the `n` f64s at `p` as a JSON array (a Rust `[f64; n]`). 0, or -1.
 fn _ry_jw_f64_array(a, sb, p, n): i64 {
     if (n < 0 || _ry_jw_reserve(a, sb, n * (_RY_JW_F64_MAX + 1) + 2) != 0) { return 0 - 1; }
-    str_builder_putc(sb, 91);
+    str_builder_putc_a(a, sb, 91);
     var k = 0;
     while (k < n) {
-        if (k > 0) { str_builder_putc(sb, 44); }
+        if (k > 0) { str_builder_putc_a(a, sb, 44); }
         var x: f64 = load64(p + 8 * k);
-        _ry_fmt_f64_json(sb, x);
+        fmt_float_serde_a(a, sb, x);
         k = k + 1;
     }
-    str_builder_putc(sb, 93);
+    str_builder_putc_a(a, sb, 93);
     return 0;
 }
 
 # Appends a struct of `n` f64 fields at `w`, named by the NUL-separated list `names` (Rust's declaration order), as
 # serde_json writes it, one JSON object: 0, or -1 when the builder could not grow. After a refusal the later writes
-# whose reserve still fits go on, so on -1 the builder holds no document to read (the codecs return
+# that still fit go on, so on -1 the builder holds no document to read (the codecs return
 # Err(RY_ERR_OUT_OF_MEMORY)). The writer counterpart of _ry_jr_f64_fields.
 fn _ry_jw_f64_fields(a, sb, w, n, names): i64 {
     var e = _ry_jw_byte(a, sb, 123);
@@ -157,129 +142,88 @@ fn _ry_jw_f64_fields(a, sb, w, n, names): i64 {
 fn _ry_jw_unit(a, sb, name): i64 {
     var n = strlen(name);
     if (_ry_jw_reserve(a, sb, n + 2) != 0) { return 0 - 1; }
-    str_builder_putc(sb, 34);
-    str_builder_add_cstr(sb, name);
-    str_builder_putc(sb, 34);
+    str_builder_putc_a(a, sb, 34);
+    str_builder_add_cstr_a(a, sb, name);
+    str_builder_putc_a(a, sb, 34);
     return 0;
 }
 
 # ── readers ──
-# Readers parse with bayan's value tree on the caller's allocator (`bayan_json_v_parse_buf_a`; an arena reset per
-# document keeps nothing past what the caller resets) and apply serde's derive rules, as serde_json 1.0.154 applies
-# them (tests/golden/json.tsv pins each against serde_json's decisions):
-# - a struct reads from an object, by field name (any order; unknown fields ignored, however deep) or from an array of
-#   exactly its field count (by position, serde's sequence form); a missing field, a field of the wrong JSON type, a
-#   repeated field, or a key that is not valid UTF-8 refuses the document;
-# - an f64 takes a JSON float or integer, never `null`, and never a number that parsed to ±inf (`1e400`; bayan reads
-#   it as ±inf, serde_json refuses it); bayan's parse is correctly rounded, where serde_json's (no `float_roundtrip`)
+# Readers parse with bayan's value tree on the caller's allocator (an arena reset per document keeps nothing past what
+# the caller resets) and apply serde's derive rules, as serde_json 1.0.154 applies them (tests/golden/json.tsv pins each
+# against serde_json's decisions):
+# - a struct reads from an object, by field name (any order; unknown fields ignored, whatever they hold) or from an
+#   array of exactly its field count (by position, serde's sequence form); a missing field, a field given twice or a
+#   field of the wrong JSON type refuses the document;
+# - an f64 takes a JSON float or integer of any size, never `null`, and never a number past the largest double (`1e400`;
+#   serde_json: "number out of range"); bayan's parse is correctly rounded, where serde_json's (no `float_roundtrip`)
 #   misrounds some, so the value is the correctly rounded one (ADR 0004's amendment);
-# - an integer field takes a JSON integer in its type's range, never a float (`1.0`, `1e2`);
-# - a string must be valid UTF-8 once decoded (a lone surrogate escape refuses); a char is one Unicode scalar;
-# - Option<f64>: `null` is None, anything else an f64;
-# - a raw control byte (U+0000–U+001F unescaped) in any string, read or not, refuses the document (serde_json scans
-#   every string; bayan accepts them: its filed issue). An unread string's UTF-8 is not checked, as serde_json skips
-#   it unread.
-# A refusal is a 0 from each helper; a codec returns Err(RY_ERR_DESERIALIZE). Where bayan refuses what serde_json reads
-# — a repeated key in an unread member, an integer at or past 2^63, nesting past 128 levels in an unread member, a
-# lone surrogate escape in an unread string — the document is refused, and an integer `-0` reads as +0 (serde_json:
-# −0.0 for an f64, a refusal for an integer). Each is a filed bayan issue and an ADR 0004 mapped row.
+# - an integer field takes a JSON integer in its type's range, never a float (`1.0`, `1e2`, `-0`);
+# - a string is valid UTF-8 with no raw control byte (U+0000–U+001F unescaped): bayan refuses a document holding any
+#   other, read or not; a char is one Unicode scalar;
+# - Option<f64>: `null` is None, anything else an f64.
+# A refusal is a 0 from each helper; a codec returns Err(RY_ERR_DESERIALIZE). What serde_json reads and these helpers
+# refuse (ADR 0004) is only in a member the type ignores: nesting that takes the document past _RY_JR_DEPTH levels, a
+# lone surrogate escape, and a string or a nested key that is not UTF-8.
 
-# 1 when the `n` bytes at `p` are well-formed UTF-8 (RFC 3629: no overlong forms, no surrogates, nothing past
-# U+10FFFF), else 0.
-#must_use
-fn _ry_utf8_valid(p, n): i64 {
-    var i = 0;
-    while (i < n) {
-        var c = load8(p + i);
-        if (c < 128) {
-            i = i + 1;
-            continue;
-        }
-        var need = 0;
-        var lo = 128;
-        var hi = 191;
-        if (c >= 194 && c <= 223) { need = 1; }
-        elif (c == 224) { need = 2; lo = 160; }
-        elif (c >= 225 && c <= 236) { need = 2; }
-        elif (c == 237) { need = 2; hi = 159; }
-        elif (c >= 238 && c <= 239) { need = 2; }
-        elif (c == 240) { need = 3; lo = 144; }
-        elif (c >= 241 && c <= 243) { need = 3; }
-        elif (c == 244) { need = 3; hi = 143; }
-        else { return 0; }
-        if (i + need >= n) { return 0; }
-        var c1 = load8(p + i + 1);
-        if (c1 < lo || c1 > hi) { return 0; }
-        var k = 2;
-        while (k <= need) {
-            var ck = load8(p + i + k);
-            if (ck < 128 || ck > 191) { return 0; }
-            k = k + 1;
-        }
-        i = i + need + 1;
-    }
-    return 1;
-}
+# The deepest nesting a document may have. serde_json has no limit in a member it ignores; no rasayan document nests
+# past 4 levels. Each level costs bayan's reader up to about 1 KiB of the calling thread's stack.
+const _RY_JR_DEPTH = 512;
 
-# 1 when no string in the `n`-byte document at `buf` holds a raw control byte (RFC 8259 §7; serde_json refuses one,
-# read or not; bayan 1.11.1 does not, and once decoded it can't be told from its escape), else 0.
-#must_use
-fn _ry_jr_raw_ok(buf, n): i64 {
-    var inside = 0;
-    var i = 0;
-    while (i < n) {
-        var c = load8(buf + i);
-        if (inside == 1) {
-            if (c < 32) { return 0; }
-            if (c == 92) { i = i + 1; }
-            elif (c == 34) { inside = 0; }
-        } elif (c == 34) {
-            inside = 1;
-        }
-        i = i + 1;
-    }
-    return 1;
-}
-
-# The value tree of the `n`-byte document at `buf`, built on allocator `a`, or 0 when it is not one JSON value (or
-# holds a raw control byte in a string).
+# The value tree of the `n`-byte document at `buf`, built on allocator `a`, or 0 when it is not one JSON value. A key
+# given twice and a number past the largest double stay in the tree, since serde_json ignores both in a member it does
+# not read: _ry_jr_at, _ry_jr_opt_at and _ry_jr_f64 refuse them in one it does.
 #must_use
 fn _ry_jr_parse(a, buf, n): i64 {
-    if (buf == 0 || n < 0) { return 0; }
-    if (_ry_jr_raw_ok(buf, n) == 0) { return 0; }
-    return bayan_json_v_parse_buf_a(a, buf, n);
+    if (buf == 0) { return 0; }
+    var ps[_JP_STATE_SIZE];
+    return _ry_jr_parse_ps(a, &ps, buf, n);
 }
 
-# The form of struct node `v` with `nfields` fields: 1 an object whose keys are valid UTF-8, 2 an array of exactly
-# `nfields` elements (serde's sequence form), 0 anything else.
+# _ry_jr_parse on the caller's parse state `ps` (_JP_STATE_SIZE bytes), which keeps the reason of a refusal
+# (bayan_json_v_parse_opts_a).
+#must_use
+fn _ry_jr_parse_ps(a, ps, buf, n): i64 {
+    var opts = JSON_OPT_KEEP_DUPLICATES | JSON_OPT_KEEP_OUT_OF_RANGE;
+    return bayan_json_v_parse_opts_a(a, ps, buf, n, opts, _RY_JR_DEPTH);
+}
+
+# The form of struct node `v` with `nfields` fields: 1 an object, 2 an array of exactly `nfields` elements (serde's
+# sequence form), 0 anything else.
 #must_use
 fn _ry_jr_form(v, nfields): i64 {
     if (v == 0) { return 0; }
     var t = bayan_json_v_tag(v);
-    if (t == JTAG_OBJ) {
-        var k = 0;
-        var nk = bayan_json_v_obj_len(v);
-        while (k < nk) {
-            var key = bayan_json_v_obj_key(v, k);
-            if (_ry_utf8_valid(str_data(key), str_len(key)) == 0) { return 0; }
-            k = k + 1;
-        }
-        return 1;
-    }
+    if (t == JTAG_OBJ) { return 1; }
     if (t == JTAG_ARR && bayan_json_v_arr_len(v) == nfields) { return 2; }
     return 0;
 }
 
-# Field `i`, named `name` (a C string), of struct node `v` in `form`: its value node, or 0 when absent.
+# Field `i`, named `name` (a C string), of struct node `v` in `form`: its value node, or 0 when it is absent or given
+# twice (serde refuses both).
 #must_use
 fn _ry_jr_at(v, form, i, name): i64 {
-    if (form == 1) { return bayan_json_v_obj_get_by_cstr(v, name); }
+    if (form == 1) {
+        if (bayan_json_v_obj_count_by_cstr(v, name) != 1) { return 0; }
+        return bayan_json_v_obj_get_by_cstr(v, name);
+    }
     if (form == 2) { return bayan_json_v_arr_get(v, i); }
     return 0;
 }
 
-# A JSON number as an f64 into *out: 1, or 0 for any other value (`null` included) and for a number that parsed to
-# ±inf (serde_json: "number out of range"). An integer converts to the nearest f64, ties to even, as serde converts.
+# The same for a field serde reads as None when it is absent (an `Option<T>`): (1, its value node), (1, 0) when it is
+# absent or `null`, (0, 0) when it is given twice.
+fn _ry_jr_opt_at(v, form, i, name): (i64, i64) {
+    if (form == 1 && bayan_json_v_obj_count_by_cstr(v, name) == 0) { return (1, 0); }
+    var x = _ry_jr_at(v, form, i, name);
+    if (x == 0) { return (0, 0); }
+    if (bayan_json_v_tag(x) == JTAG_NULL) { return (1, 0); }
+    return (1, x);
+}
+
+# A JSON number as an f64 into *out: 1, or 0 for any other value (`null` included) and for a number past the largest
+# double, which parsed to ±inf (serde_json: "number out of range"). An integer, of any size, converts to the nearest
+# f64, ties to even, as serde converts.
 #must_use
 fn _ry_jr_f64(v, out): i64 {
     if (v == 0) { return 0; }
@@ -290,7 +234,7 @@ fn _ry_jr_f64(v, out): i64 {
         store64(out, w);
         return 1;
     }
-    if (t == JTAG_INT) {
+    if (t == JTAG_INT || t == JTAG_UINT) {
         store64(out, bayan_json_v_float(v));
         return 1;
     }
@@ -312,7 +256,7 @@ fn _ry_jr_opt_f64(v, has, out): i64 {
     return 1;
 }
 
-# A JSON integer in [min, max] into *out (a Rust u32, i32 or usize: serde takes no float, not even `1.0`). 1, or 0.
+# A JSON integer in [min, max] into *out (a Rust u32 or i32: serde takes no float, not even `1.0`). 1, or 0.
 #must_use
 fn _ry_jr_int(v, min, max, out): i64 {
     if (v == 0 || bayan_json_v_tag(v) != JTAG_INT) { return 0; }
@@ -322,17 +266,25 @@ fn _ry_jr_int(v, min, max, out): i64 {
     return 1;
 }
 
-# A JSON string's bytes, UTF-8-checked, without a copy: its pointer into *out_p and its byte length (which may hold a
-# decoded U+0000) into *out_n, both into the tree. 1, or 0 for any other value or invalid UTF-8.
+# A JSON integer from 0 to 2^64 - 1 into *out, as _ry_jw_u64 takes it (a negative i64 at or past 2^63): a Rust usize.
+# No type that is read has a usize field, so only the tests call it (tests/golden/json.tsv). 1, or 0.
+#must_use
+fn _ry_jr_u64(v, out): i64 {
+    if (v == 0) { return 0; }
+    var t = bayan_json_v_tag(v);
+    if (t != JTAG_UINT && (t != JTAG_INT || bayan_json_v_int(v) < 0)) { return 0; }
+    store64(out, bayan_json_v_uint(v));
+    return 1;
+}
+
+# A JSON string's bytes (UTF-8), without a copy: its pointer into *out_p and its byte length (which may hold a decoded
+# U+0000) into *out_n, both into the tree. 1, or 0 for any other value.
 #must_use
 fn _ry_jr_str(v, out_p, out_n): i64 {
     if (v == 0 || bayan_json_v_tag(v) != JTAG_STR) { return 0; }
     var s = bayan_json_v_str(v);
-    var p = str_data(s);
-    var n = str_len(s);
-    if (_ry_utf8_valid(p, n) == 0) { return 0; }
-    store64(out_p, p);
-    store64(out_n, n);
+    store64(out_p, str_data(s));
+    store64(out_n, str_len(s));
     return 1;
 }
 

@@ -1,5 +1,12 @@
 <!-- Draft addendum: appended to ganita/docs/development/issues/2026-11-09-correctly-rounded-exp-sin-cos-hypot.md -->
 
+**Status:** ✅ **RESOLVED** in ganita 1.3.0 (closed here with rasayan 2.1.0).
+
+**How it was closed.** ganita has the correctly rounded functions as public names, `ganita_f64_exp_cr`,
+`ganita_f64_expm1_cr`, `ganita_f64_ln_cr` and `ganita_f64_pow_cr` among them. rasayan 2.1.0 calls these four (ganita
+1.5.1, in cyrius 6.7.24's stdlib), and the copy it carried in `src/mathx.cyr` and `src/mathx_data.cyr` is gone. The
+golden rows give the same bits; `scripts/oracle/cr_verify.py` checks ganita's functions against MPFR.
+
 ## A seventh consumer: rasayan (2026-11-16)
 
 rasayan, the biochemistry library (Rust 1.2.0 → Cyrius 2.0, `rasayan/docs/development/rasayan-port-plan.md` P4, ADR

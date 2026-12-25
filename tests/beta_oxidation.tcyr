@@ -8,9 +8,7 @@
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 include "src/integrate.cyr"
@@ -31,8 +29,8 @@ fn near(a: f64, b: f64, tol: f64) {
 
 # NaN (k 0), +inf (1), -inf (2): the non-finite values of Rust's hardening tests.
 fn nonfinite(k): f64 {
-    if (k == 0) { return _ry_nan(); }
-    var inf: f64 = _RY_INF;
+    if (k == 0) { return F64_NAN; }
+    var inf: f64 = F64_INFINITY;
     if (k == 1) { return inf; }
     return -inf;
 }
@@ -136,12 +134,12 @@ fn validation() {
     c.chain_length = 15;
     var t1, v1 = ry_beta_ox_config_validate(&c);
     assert_eq(v1, RY_ERR_INVALID_PARAMETER, "an odd chain is refused");
-    s.acyl_coa = _ry_nan();
+    s.acyl_coa = F64_NAN;
     var t2, v2 = ry_beta_ox_state_validate(&s);
     assert_eq(v2, RY_ERR_NON_FINITE, "a NaN acyl-CoA is refused");
     # Rust's seven cases: activation_vmax NaN, cycle_vmax -1, activation_km 0, cycle_km 0, cpt1_ki 0 and inf, C17.
-    var inf: f64 = _RY_INF;
-    assert_eq(cfg_ok_with(1, _ry_nan()), 0, "activation_vmax NaN");
+    var inf: f64 = F64_INFINITY;
+    assert_eq(cfg_ok_with(1, F64_NAN), 0, "activation_vmax NaN");
     assert_eq(cfg_ok_with(3, -1.0), 0, "cycle_vmax -1");
     assert_eq(cfg_ok_with(2, 0.0), 0, "activation_km 0");
     assert_eq(cfg_ok_with(4, 0.0), 0, "cycle_km 0");
@@ -149,7 +147,7 @@ fn validation() {
     assert_eq(cfg_ok_with(5, inf), 0, "cpt1_ki_malonyl_coa inf");
     ry_beta_ox_config_default(&c);
     c.chain_length = 17;
-    c.activation_vmax = _ry_nan();
+    c.activation_vmax = F64_NAN;
     var t3, v3 = ry_beta_ox_config_validate(&c);
     assert_eq(v3, RY_ERR_INVALID_PARAMETER, "the chain is checked first");
     return 0;
@@ -245,8 +243,8 @@ fn hardening() {
     while (j < 4) {
         var malonyl: f64 = 0.0;
         var nad: f64 = 700.0;
-        if (j == 0) { malonyl = _ry_nan(); }
-        if (j == 1) { nad = _ry_nan(); }
+        if (j == 0) { malonyl = F64_NAN; }
+        if (j == 1) { nad = F64_NAN; }
         if (j == 2) {
             malonyl = nonfinite(1);
             nad = nonfinite(2);

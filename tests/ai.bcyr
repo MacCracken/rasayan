@@ -5,7 +5,6 @@
 # reading a hoosh chat answer and a model list.
 
 include "src/constants.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/logging.cyr"
 include "src/json.cyr"

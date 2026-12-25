@@ -2,17 +2,15 @@
 # Stdlib auto-included via cyrius.cyml
 #
 # tests/golden/json.tsv compares every writer with serde_json byte for byte. Here: the writers never abort (a builder
-# whose allocator refuses to grow gets -1 back, with nothing written, where lib/str.cyr's puts would exit the
-# process); the reserve is exact enough that the printer's puts never grow a builder; a document written field by
-# field is serde_json's; the unsigned usize path. The readers (golden rows: serde_json's decision on every document)
-# here: a nested struct read through its node, a write-then-read round trip, one arena reused over many documents,
-# and each helper's edges.
+# whose allocator refuses to grow gets -1 back, with nothing written, where lib/str.cyr's plain puts would exit the
+# process); an array's reserve covers the longest f64 texts; a document written field by field is serde_json's; the
+# unsigned usize path. The readers (golden rows: serde_json's decision on every document) here: a nested struct read
+# through its node, a write-then-read round trip, one arena reused over many documents, what a member the type ignores
+# may hold, fields given twice, the depth limit on both sides, and each helper's edges.
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/json.cyr"
 
@@ -45,7 +43,7 @@ fn document() {
     assert_eq(e, 0, "every write succeeds");
     assert_eq(holds(sb, "{\"p_na\":0.04,\"p_k\":1.0,\"p_cl\":0.45}"), 1, "serde_json's text");
     store64(sb + 8, 0);
-    var nan: f64 = _ry_nan();
+    var nan: f64 = F64_NAN;
     _ry_jw_byte(a, sb, 91);
     _ry_jw_f64(a, sb, nan);
     _ry_jw_byte(a, sb, 44);
@@ -87,7 +85,7 @@ fn integers() {
 }
 
 # A builder over an 8-byte stack buffer on an allocator that refuses its first allocation: each writer that needs
-# more room returns -1 and writes nothing; the process goes on (lib/str.cyr's puts would have exited it).
+# more room returns -1 and writes nothing; the process goes on (lib/str.cyr's plain puts would have exited it).
 fn refused_growth() {
     test_group("json: a refused grow returns -1, never exits");
     var a = fail_after_n_allocs(0);
@@ -100,10 +98,13 @@ fn refused_growth() {
     var sb = &hdr;
     assert_eq(_ry_jw_byte(a, sb, 123), 0, "a byte fits the 8 bytes");
     var big: f64 = f_of(0x8010000000000000);
-    assert_eq(_ry_jw_f64(a, sb, big), 0 - 1, "an f64 needs 32: refused");
+    assert_eq(_ry_jw_f64(a, sb, big), 0 - 1, "a 24-byte f64: refused");
     assert_eq(_ry_jw_key(a, sb, "chain_length", 0), 0 - 1, "a key past the room: refused");
     assert_eq(_ry_jw_str(a, sb, "Hexokinase", 10), 0 - 1, "a string: refused");
-    assert_eq(_ry_jw_u64(a, sb, 7), 0 - 1, "an integer: refused");
+    assert_eq(_ry_jw_u64(a, sb, 12345678), 0 - 1, "an integer of 8 digits in the 7 bytes left: refused");
+    assert_eq(_ry_jw_u64(a, sb, 0 - 1), 0 - 1, "usize::MAX: refused");
+    assert_eq(_ry_jw_i64(a, sb, 0 - 1234567), 0 - 1, "a negative integer: refused");
+    assert_eq(_ry_jw_unit(a, sb, "Lehninger"), 0 - 1, "a unit variant: refused");
     var arr[16];
     store64(&arr, 0);
     store64(&arr + 8, 0);
@@ -115,8 +116,8 @@ fn refused_growth() {
     return 0;
 }
 
-# The reserve covers every printer's worst case: the longest serde_json f64 texts write into exactly the room
-# reserved, with no grow (the builder's buffer never moves).
+# _RY_JW_F64_MAX is the longest serde_json f64 text: the longest ones write into exactly that room, with no grow (the
+# builder's buffer never moves).
 fn reserve_bounds() {
     test_group("json: the reserve covers the longest f64 texts");
     var sb = str_builder_new();
@@ -169,7 +170,7 @@ fn nested() {
     return 0;
 }
 
-# What the writers write, the readers read back bit for bit (fmtf's shortest digits, bayan's correctly rounded parse).
+# What the writers write, the readers read back bit for bit (the shortest digits, bayan's correctly rounded parse).
 fn round_trip() {
     test_group("json readers: write, then read back");
     var a = arena_allocator_growable(4096);
@@ -233,7 +234,7 @@ fn edges() {
     assert_eq(load64(&has), 0, "has no value");
     assert_eq(_ry_jr_opt_f64(doc(a, "2.5"), &has, &w), 1, "Some");
     assert_eq(load64(&has), 1, "has a value");
-    assert_eq(_ry_jr_f64(doc(a, "1e400"), &w), 0, "1e400 is refused (bayan reads inf)");
+    assert_eq(_ry_jr_f64(doc(a, "1e400"), &w), 0, "1e400 is refused (it parses to inf)");
     assert_eq(doc(a, "{\"p\":\"a\x01b\"}"), 0, "a raw control byte in any string refuses the document");
     var f = doc(a, "{\"p_na\":1,\"p_k\":2}");
     var w3[24];
@@ -241,6 +242,125 @@ fn edges() {
     assert_eq(_ry_jr_f64_fields(doc(a, "[1,2,3]"), &w3, 3, "p_na\0p_k\0p_cl\0"), 1, "the sequence form");
     assert_eq(_ry_jr_f64_fields(doc(a, "[1,2]"), &w3, 3, "p_na\0p_k\0p_cl\0"), 0, "a short sequence");
     assert_eq(_ry_jr_f64_fields(0, &w3, 3, "p_na\0p_k\0p_cl\0"), 0, "no tree");
+    assert_eq(_ry_jr_parse(a, 0, 4), 0, "no buffer");
+    assert_eq(_ry_jr_parse(a, "1234", 0), 0, "an empty document");
+    assert_eq(_ry_jr_parse(a, "1234", 0 - 1), 0, "a negative length");
+    var sb = str_builder_new();
+    assert_eq(_ry_jw_str(default_alloc(), sb, "abc", 0 - 1), 0 - 1, "a string of negative length is refused");
+    assert_eq(load64(sb + 8), 0, "and nothing is written");
+    assert_eq(_ry_jw_str(default_alloc(), sb, "abc", 0), 0, "an empty string");
+    assert_eq(holds(sb, "\"\""), 1, "is two quotes");
+    return 0;
+}
+
+# MembranePermeability's document with the member `extra` (a C string, a comma after it) ahead of its fields: 1 when it
+# reads, with its three values right.
+fn reads_with(a, extra): i64 {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "{");
+    str_builder_add_cstr(sb, extra);
+    str_builder_add_cstr(sb, "\"p_na\":0.04,\"p_k\":1.0,\"p_cl\":0.45}");
+    reset_via(a);
+    var v = _ry_jr_parse(a, load64(sb), load64(sb + 8));
+    var w[24];
+    if (_ry_jr_f64_fields(v, &w, 3, "p_na\0p_k\0p_cl\0") == 0) { return 0; }
+    var na: f64 = load64(&w);
+    var k: f64 = load64(&w + 8);
+    var cl: f64 = load64(&w + 16);
+    return na == 0.04 && k == 1.0 && cl == 0.45;
+}
+
+# What serde skips in a member the type does not have, and the three things it skips that are refused here (ADR 0004).
+fn ignored_members() {
+    test_group("json readers: a member the type ignores");
+    var a = arena_allocator_growable(65536);
+    assert_eq(reads_with(a, ""), 1, "none");
+    assert_eq(reads_with(a, "\"x\":{\"k\":1,\"k\":2},"), 1, "a key given twice inside it");
+    assert_eq(reads_with(a, "\"x\":1,\"x\":2,"), 1, "the member itself given twice");
+    assert_eq(reads_with(a, "\"x\":1e400,"), 1, "a number past the largest double");
+    assert_eq(reads_with(a, "\"x\":18446744073709551616,"), 1, "an integer past u64");
+    assert_eq(reads_with(a, "\"x\":\"\\ud800\","), 0, "a lone surrogate escape");
+    assert_eq(reads_with(a, "\"x\":\"a\xffb\","), 0, "a string that is not UTF-8");
+    assert_eq(reads_with(a, "\"x\":{\"\xc0\xaf\":1},"), 0, "a nested key that is not UTF-8");
+    assert_eq(reads_with(a, "\"a\xffb\":1,"), 0, "a name that is not UTF-8 (serde refuses it too)");
+    return 0;
+}
+
+# A field given twice is refused, whichever value comes first (serde's "duplicate field").
+fn repeated_fields() {
+    test_group("json readers: a field given twice");
+    var a = arena_allocator_growable(4096);
+    assert_eq(reads_with(a, "\"p_k\":1.0,"), 0, "the same value");
+    assert_eq(reads_with(a, "\"p_cl\":null,"), 0, "null first");
+    var v = doc(a, "{\"a\":1,\"b\":2,\"a\":3,\"c\":null}");
+    assert_eq(_ry_jr_at(v, 1, 0, "a"), 0, "no node");
+    assert(_ry_jr_at(v, 1, 1, "b") != 0, "a field given once has one");
+    var ok, x = _ry_jr_opt_at(v, 1, 0, "a");
+    assert_eq(ok, 0, "an Option<T> field given twice is refused");
+    var okb, xb = _ry_jr_opt_at(v, 1, 1, "b");
+    assert(okb == 1 && xb == _ry_jr_at(v, 1, 1, "b"), "Some");
+    var okc, xc = _ry_jr_opt_at(v, 1, 2, "c");
+    assert(okc == 1 && xc == 0, "null is None");
+    var okd, xd = _ry_jr_opt_at(v, 1, 3, "d");
+    assert(okd == 1 && xd == 0, "absent is None");
+    var s = doc(a, "[1,null]");
+    var oks, xs = _ry_jr_opt_at(s, 2, 1, "b");
+    assert(oks == 1 && xs == 0, "null by position is None");
+    return 0;
+}
+
+# A document of `n` nested arrays: 1 when it parses.
+fn nests(a, n): i64 {
+    var sb = str_builder_new();
+    var k = 0;
+    while (k < n) {
+        str_builder_putc(sb, 91);
+        k = k + 1;
+    }
+    k = 0;
+    while (k < n) {
+        str_builder_putc(sb, 93);
+        k = k + 1;
+    }
+    reset_via(a);
+    return _ry_jr_parse(a, load64(sb), load64(sb + 8)) != 0;
+}
+
+# The depth limit, both sides of it.
+fn depth_limit() {
+    test_group("json readers: nesting");
+    var a = arena_allocator_growable(65536);
+    assert_eq(nests(a, 129), 1, "129 levels");
+    assert_eq(nests(a, 512), 1, "512 levels");
+    assert_eq(nests(a, 513), 0, "513 are refused");
+    return 0;
+}
+
+# Integers past i64, and the integer -0.
+fn big_integers() {
+    test_group("json readers: integers of any size");
+    var a = arena_allocator_growable(4096);
+    var w[8];
+    assert_eq(_ry_jr_f64(doc(a, "9223372036854775808"), &w), 1, "2^63 as an f64");
+    assert_eq(load64(&w), 0x43E0000000000000, "2^63 exactly");
+    assert_eq(_ry_jr_f64(doc(a, "18446744073709551615"), &w), 1, "2^64 - 1 as an f64");
+    assert_eq(load64(&w), 0x43F0000000000000, "rounds to 2^64");
+    assert_eq(_ry_jr_f64(doc(a, "-9223372036854775809"), &w), 1, "-(2^63 + 1) as an f64");
+    assert_eq(load64(&w), 0xC3E0000000000000, "rounds to -2^63");
+    assert_eq(_ry_jr_f64(doc(a, "-0"), &w), 1, "the integer -0 as an f64");
+    assert_eq(load64(&w), 0x8000000000000000, "is -0.0");
+    assert_eq(_ry_jr_int(doc(a, "-0"), 0, 4294967295, &w), 0, "and no u32");
+    assert_eq(_ry_jr_int(doc(a, "18446744073709551615"), 0, 4294967295, &w), 0, "2^64 - 1 is no u32");
+    assert_eq(_ry_jr_int(doc(a, "18446744073709551615"), 0 - 2147483648, 2147483647, &w), 0, "nor an i32");
+    assert_eq(_ry_jr_u64(doc(a, "18446744073709551615"), &w), 1, "it is a usize");
+    assert_eq(load64(&w), 0 - 1, "usize::MAX's bits");
+    assert_eq(_ry_jr_u64(doc(a, "0"), &w), 1, "0 is a usize");
+    assert_eq(load64(&w), 0, "0");
+    assert_eq(_ry_jr_u64(doc(a, "-1"), &w), 0, "-1 is none");
+    assert_eq(_ry_jr_u64(doc(a, "-0"), &w), 0, "nor -0");
+    assert_eq(_ry_jr_u64(doc(a, "1.0"), &w), 0, "nor a float");
+    assert_eq(_ry_jr_u64(doc(a, "18446744073709551616"), &w), 0, "nor 2^64");
+    assert_eq(_ry_jr_u64(0, &w), 0, "nor no node");
     return 0;
 }
 
@@ -255,6 +375,10 @@ fn main() {
     round_trip();
     arena_reuse();
     edges();
+    ignored_members();
+    repeated_fields();
+    depth_limit();
+    big_integers();
     return assert_summary();
 }
 

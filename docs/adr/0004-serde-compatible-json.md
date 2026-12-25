@@ -1,6 +1,6 @@
 # 0004 — JSON byte-identical to serde_json
 
-**Status**: Accepted; amended 2026-11-16 (M0 probe 11, below)
+**Status**: Accepted; amended 2026-11-16 (M0 probe 11, below) and for 2.1.0 (the stdlib's printer and reader, at the end)
 **Date**: 2026-11-16
 
 ## Context
@@ -88,3 +88,34 @@ None of these appears in a document serde_json writes (it writes −0.0 as `-0.0
 duplicate keys); 19 of the 1,265 reader rows hit them. serde_json as rasayan 1.2.0 builds it misreads 325 of the
 rows' numbers by an ulp or two, and refuses `1.7976931348623158e308`, which rounds to f64::MAX; the port reads all of
 them correctly rounded, which is what the rows record.
+
+## Amendment — 2.1.0 (2026-12-24): the stdlib's printer, and what is still read differently
+
+The decision stands. What it had to work around is fixed upstream, so this replaces the amendment above where the two
+differ:
+
+- **The printer is the stdlib's**, `lib/float_text.cyr` (cyrius 6.7.23, from bayan 1.11.2's): `fmt_float_serde_buf` for
+  serde_json's text and `fmt_float_display_buf` for Rust's `{}`. `src/fmtf.cyr` and its script are gone, and with them
+  the count of values written as `null` (`_ry_json_nonfinite`): probe 11 counts them itself. Its sweep finds no
+  difference from serde_json or Rust, as before.
+- **The reader** parses with bayan 1.11.7 (`bayan_json_v_parse_opts_a`), keeping a repeated key and a number past the
+  largest double in the tree, and allowing 512 levels of nesting. The field readers then refuse the first two where
+  serde_json does: in a member the type reads. bayan checks every string for UTF-8 and for raw control bytes, so
+  rasayan's own scans are gone.
+- **Four of the five rows of the table above are closed.** An integer of any size, a repeated key in a member serde
+  ignores and the integer `-0` are read as serde_json reads them; nesting in a member serde ignores is read to 512
+  levels in all. The five `usize` fields named above belong to types that are only written, as in Rust, so what a
+  caller gains from the first is an f64 field, or an ignored member, that holds such an integer.
+
+What serde_json reads and rasayan refuses, all of it in a member the type does not know:
+
+| serde_json | the port (bayan 1.11.7) |
+|---|---|
+| a lone surrogate escape in a string or a nested key it skips | refused |
+| a string or a nested key it skips that is not UTF-8 | refused (2.0.1 read it) |
+| nesting past 512 levels in all | refused: each level costs up to about 1 KiB of the calling thread's stack |
+
+2 of the 1,265 reader rows hit the first two (20 were refused or read differently at 2.0.1). No document serde_json
+writes holds any of them. The MCP tools read their arguments with bayan's strict reader, as serde_json reads a `Value`:
+a number past the largest double anywhere refuses the document. A repeated key does too, where serde_json keeps the
+last: a tool call is input to check, not a saved document.

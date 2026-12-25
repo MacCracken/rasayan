@@ -8,9 +8,7 @@
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 include "src/integrate.cyr"
@@ -33,8 +31,8 @@ fn near(a: f64, b: f64, tol: f64) {
 
 # NaN (k 0), +inf (1), -inf (2): the non-finite values of Rust's hardening tests.
 fn nonfinite(k): f64 {
-    if (k == 0) { return _ry_nan(); }
-    var inf: f64 = _RY_INF;
+    if (k == 0) { return F64_NAN; }
+    var inf: f64 = F64_INFINITY;
     if (k == 1) { return inf; }
     return -inf;
 }
@@ -120,7 +118,7 @@ fn validation() {
     ry_etc_config_default(&c);
     var t1, v1 = ry_etc_config_validate(&c);
     assert_eq(is_ok(t1), 1, "the default config validates");
-    s.pmf = _ry_nan();
+    s.pmf = F64_NAN;
     var t2, v2 = ry_etc_state_validate(&s);
     assert_eq(v2, RY_ERR_NON_FINITE, "a NaN pmf is refused");
     ry_etc_state_default(&s);
@@ -128,8 +126,8 @@ fn validation() {
     var t3, v3 = ry_etc_state_validate(&s);
     assert_eq(v3, RY_ERR_INVALID_PARAMETER, "reduced cytochrome c above 1 is refused");
     # Rust's nine cases, then a zero threshold, which passes.
-    var inf: f64 = _RY_INF;
-    assert_eq(cfg_ok_with(0, _ry_nan()), 0, "complex_i_vmax NaN");
+    var inf: f64 = F64_INFINITY;
+    assert_eq(cfg_ok_with(0, F64_NAN), 0, "complex_i_vmax NaN");
     assert_eq(cfg_ok_with(4, 0.0), 0, "complex_iv_km_o2 0");
     assert_eq(cfg_ok_with(7, 0.0), 0, "atp_synthase_km_adp 0");
     assert_eq(cfg_ok_with(10, 0.0), 0, "pmf_capacity 0");
@@ -137,7 +135,7 @@ fn validation() {
     assert_eq(cfg_ok_with(6, 1.0), 0, "a threshold of 1");
     assert_eq(cfg_ok_with(6, -0.1), 0, "a negative threshold");
     assert_eq(cfg_ok_with(11, 5.0), 0, "h_per_nadh below h_per_fadh2");
-    assert_eq(cfg_ok_with(13, _ry_nan()), 0, "h_per_atp NaN");
+    assert_eq(cfg_ok_with(13, F64_NAN), 0, "h_per_atp NaN");
     assert_eq(cfg_ok_with(6, 0.0), 1, "a zero threshold passes");
     assert_eq(cfg_ok_with(11, 6.0), 1, "h_per_nadh equal to h_per_fadh2 passes");
     # The pathway defaults all validate together (Rust's integration test).
@@ -305,10 +303,10 @@ fn hardening() {
         var fadh2: f64 = 0.1;
         var o2: f64 = 1.0;
         var adp: f64 = 0.5;
-        if (j == 0) { nadh = _ry_nan(); }
-        if (j == 1) { fadh2 = _ry_nan(); }
-        if (j == 2) { o2 = _ry_nan(); }
-        if (j == 3) { adp = _ry_nan(); }
+        if (j == 0) { nadh = F64_NAN; }
+        if (j == 1) { fadh2 = F64_NAN; }
+        if (j == 2) { o2 = F64_NAN; }
+        if (j == 3) { adp = F64_NAN; }
         if (j == 4) {
             nadh = nonfinite(1);
             fadh2 = -1.0;
@@ -328,9 +326,9 @@ fn hardening() {
         assert(es_ok(&s) == 1 && fin == 1, "bad inputs keep the state valid, the flux finite");
         j = j + 1;
     }
-    s.pmf = _ry_nan();
-    s.qh2_fraction = _ry_nan();
-    s.cytc_reduced = _ry_nan();
+    s.pmf = F64_NAN;
+    s.qh2_fraction = F64_NAN;
+    s.cytc_reduced = F64_NAN;
     ry_etc_state_tick(&s, &c, 0.5, 0.1, 1.0, 0.5, 0.1, &f);
     assert_eq(es_ok(&s), 1, "a NaN state recovers in one step");
     memset(&s, 0, 24);
@@ -406,7 +404,7 @@ fn pipeline() {
         var pyr: f64 = g.pyruvate;
         ry_tca_state_tick(&t, &tc, pyr, 6.0, 0.5, 700.0, 0.1, &tf);
         var left: f64 = g.pyruvate - tf.pyruvate_consumed;
-        var kept: f64 = _ry_max(left, 0.0);
+        var kept: f64 = f64_max(left, 0.0);
         g.pyruvate = kept;
         var nadh_pool: f64 = gf.nadh_produced + tf.nadh_produced;
         var fadh2: f64 = tf.fadh2_produced;

@@ -6,7 +6,6 @@
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
 include "src/integrate.cyr"
 
@@ -16,7 +15,7 @@ fn relax_matches_analytic_and_is_stable() {
     test_group("integrate: relax_matches_analytic_and_is_stable");
     var x: f64 = _ry_integrate_relax(1.0, 0.0, 2.0, 0.5);
     var m1: f64 = -1.0;
-    var e: f64 = _ry_cr_exp(m1);
+    var e: f64 = ganita_f64_exp_cr(m1);
     var d: f64 = f64_abs(x - e);
     assert(d < 0.000000000001, "relax(1, 0, 2, 0.5) = e^-1 within 1e-12");
     # Huge rate·dt: lands on the target, no overshoot.
@@ -56,11 +55,11 @@ fn step_factors_match_exp_across_the_series_boundary() {
         var y: f64 = fi * 0.0005;   # 0 .. 0.2, straddling SERIES_MAX
         var f, g = _ry_integrate_step_factors(y);
         var ny: f64 = -y;
-        var ef: f64 = _ry_cr_exp(ny);
+        var ef: f64 = ganita_f64_exp_cr(ny);
         var df: f64 = f64_abs(f - ef);
         if (df >= 0.0000000001) { bad_f = bad_f + 1; }
         if (y > 0.0) {
-            var em1: f64 = _ry_cr_expm1(ny);
+            var em1: f64 = ganita_f64_expm1_cr(ny);
             var nem1: f64 = -em1;
             var eg: f64 = nem1 / y;
             var dg: f64 = f64_abs(g - eg);

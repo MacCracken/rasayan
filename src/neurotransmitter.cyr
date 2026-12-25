@@ -147,8 +147,7 @@ fn ry_neurotransmitter_state_validate(p: *RyNeurotransmitterState): Result {
     var k = 0;
     while (k < 11) {
         var value: f64 = load64(w + 8 * k);
-        var t, v = _ry_guard_non_negative(name, value);
-        if (is_err_result(t) == 1) { return Err(v); }
+        _ry_guard_non_negative(name, value)?;
         name = name + strlen(name) + 1;
         k = k + 1;
     }
@@ -176,14 +175,11 @@ fn ry_neurotransmitter_config_validate(p: *RyNeurotransmitterConfig): Result {
         while (k < 21) {
             if (_ry_neurotransmitter_is_km(k) == pass) {
                 var value: f64 = load64(w + 8 * k);
-                var t = 0;
-                var v = 0;
                 if (pass == 1) {
-                    t, v = _ry_guard_positive(name, value);
+                    _ry_guard_positive(name, value)?;
                 } else {
-                    t, v = _ry_guard_non_negative(name, value);
+                    _ry_guard_non_negative(name, value)?;
                 }
-                if (is_err_result(t) == 1) { return Err(v); }
             }
             name = name + strlen(name) + 1;
             k = k + 1;
@@ -228,7 +224,7 @@ fn _ry_neurotransmitter_consume(rate: f64, pool: f64, dt: f64): (f64, f64) {
 fn _ry_neurotransmitter_produce_decay_returning(level: f64, rate: f64, amount: f64, decay: f64, dt: f64): (f64, f64) {
     var next: f64 = _ry_integrate_produce_decay(level, rate, decay, dt);
     var lost: f64 = level + amount - next;
-    var back: f64 = _ry_max(lost, 0.0);
+    var back: f64 = f64_max(lost, 0.0);
     return (next, back);
 }
 
@@ -340,7 +336,7 @@ fn ry_neurotransmitter_state_tick(p: *RyNeurotransmitterState, c: *RyNeurotransm
 #must_use
 #pure
 fn _ry_neurotransmitter_steady_state_level(synthesis: f64, clearance_rate: f64): f64 {
-    var rate: f64 = _ry_max(clearance_rate, RY_NEUROTRANSMITTER_MIN_CLEARANCE_RATE);
+    var rate: f64 = f64_max(clearance_rate, RY_NEUROTRANSMITTER_MIN_CLEARANCE_RATE);
     var r: f64 = synthesis / rate;
     return r;
 }

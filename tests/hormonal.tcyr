@@ -8,9 +8,7 @@
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 include "src/integrate.cyr"
@@ -112,8 +110,8 @@ fn validation() {
     ry_hormonal_state_default(&s);
     ry_hormonal_config_default(&c);
     assert(hs_ok(&s) == 1 && hc_ok(&c) == 1, "the defaults validate");
-    var nan: f64 = _ry_nan();
-    var inf: f64 = _RY_INF;
+    var nan: f64 = F64_NAN;
+    var inf: f64 = F64_INFINITY;
     var refused = 0;
     var k = 0;
     while (k < 3) {
@@ -188,7 +186,7 @@ fn dynamics() {
     var hi_acth: f64 = high.acth;
     assert(hi_crh < lo_crh && hi_acth < lo_acth, "high cortisol suppresses CRH, and ACTH follows");
     var k_dt: f64 = 0.0 - c.crh_degradation_rate * 1.0;
-    var decay: f64 = _ry_cr_exp(k_dt);
+    var decay: f64 = ganita_f64_exp_cr(k_dt);
     var carry: f64 = start.crh * decay;
     var ratio: f64 = (lo_crh - carry) / (hi_crh - carry);
     var ki: f64 = c.cortisol_feedback_ki;
@@ -262,8 +260,8 @@ fn hardening() {
     ry_hormonal_input_default(&inp);
     ry_hormonal_flux_default(&zero);
     inp.stress = 1.0;
-    var nan: f64 = _ry_nan();
-    var inf: f64 = _RY_INF;
+    var nan: f64 = F64_NAN;
+    var inf: f64 = F64_INFINITY;
     var ninf: f64 = -inf;
     var noop = 1;
     var k = 0;
@@ -425,14 +423,14 @@ fn pituitary() {
     var ha: f64 = high.acth;
     assert(lc == hcr && ha < la, "CRH independent of cortisol; high cortisol suppresses ACTH at fixed CRH");
     var k_dt: f64 = 0.0 - no_hypo.acth_degradation_rate * 1.0;
-    var decay: f64 = _ry_cr_exp(k_dt);
+    var decay: f64 = ganita_f64_exp_cr(k_dt);
     var carry: f64 = start.acth * decay;
     var ratio: f64 = (la - carry) / (ha - carry);
     var aki: f64 = RY_HORMONAL_ACTH_FEEDBACK_KI;
     var expected: f64 = (1.0 + 10.0 / aki) / (1.0 + 0.1 / aki);
     var gap: f64 = ratio - expected;
     assert(f64_abs(gap) < 0.000000001, "ACTH secretion scales by 1 / (1 + cortisol / ACTH_FEEDBACK_KI)");
-    var inf: f64 = _RY_INF;
+    var inf: f64 = F64_INFINITY;
     ry_hormonal_state_default(&low);
     ry_hormonal_state_default(&high);
     low.cortisol = 0.1;
@@ -506,7 +504,7 @@ fn set_point() {
         r = r + 1;
     }
     assert_eq(ok, 1, "dt 0.5 (the series factors) and dt 2 (exp_m1) land on the set point, a true steady state");
-    var inf: f64 = _RY_INF;
+    var inf: f64 = F64_INFINITY;
     rest_with_acth_ki(&s, inf, 20000, 0.5);
     var oc: f64 = s.crh;
     var oa: f64 = s.acth;
@@ -583,7 +581,7 @@ fn pulse() {
     var nw[24];
     var od[24];
     var r1 = crh_pulse_response(RY_HORMONAL_ACTH_FEEDBACK_KI, &nw);
-    var inf: f64 = _RY_INF;
+    var inf: f64 = F64_INFINITY;
     var r2 = crh_pulse_response(inf, &od);
     var pn: f64 = load64(&nw);
     var fn_: f64 = load64(&nw + 8);
@@ -628,7 +626,7 @@ var _inputs[72];
 
 # Fills Rust's INPUTS table.
 fn _tables() {
-    var inf: f64 = _RY_INF;
+    var inf: f64 = F64_INFINITY;
     var ninf: f64 = -inf;
     store64(&_inputs, ninf);
     store64(&_inputs + 8, 0.0 - 5.0);
@@ -655,8 +653,8 @@ fn _hpa_at(which, x: f64): f64 {
 fn monotone() {
     test_group("hormonal: the bridges' shape");
     _tables();
-    var nan: f64 = _ry_nan();
-    var inf: f64 = _RY_INF;
+    var nan: f64 = F64_NAN;
+    var inf: f64 = F64_INFINITY;
     var ok = 1;
     var which = 0;
     while (which < 2) {

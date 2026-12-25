@@ -7,9 +7,7 @@
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 include "src/integrate.cyr"
@@ -51,7 +49,7 @@ fn ticks(s: *RyCalciumState, c: *RyCalciumConfig, n, ip3: f64, dt: f64) {
 fn run(s: *RyCalciumState, c: *RyCalciumConfig, ip3: f64, dt: f64, seconds: f64) {
     var q: f64 = seconds / dt;
     var r: f64 = f64_round(q);
-    var steps = _ry_f64_to_u32(r);
+    var steps = f64_to_u32_sat(r);
     ticks(s, c, steps, ip3, dt);
     return 0;
 }
@@ -93,7 +91,7 @@ fn validation() {
     assert(cs_ok(&s) == 1 && cc_ok(&c) == 1, "the defaults validate");
     var leak: f64 = RY_CALCIUM_PM_CA_LEAK;
     assert(leak > 0.0 && _ry_is_finite(leak) == 1, "PM_CA_LEAK is positive and finite");
-    var nan: f64 = _ry_nan();
+    var nan: f64 = F64_NAN;
     var refused = 0;
     var k = 0;
     while (k < 7) {
@@ -148,7 +146,7 @@ fn dynamics() {
     ry_calcium_state_tick(&a, &c, 0.0 - 0.4, 0.01, &f);
     ry_calcium_state_tick(&b, &c, 0.0, 0.01, &f);
     var same1 = memeq(&a, &b, 24);
-    var nan: f64 = _ry_nan();
+    var nan: f64 = F64_NAN;
     ry_calcium_state_tick(&a, &c, nan, 0.01, &f);
     ry_calcium_state_tick(&b, &c, 0.0, 0.01, &f);
     assert(same1 == 1 && memeq(&a, &b, 24) == 1 && cs_ok(&a) == 1, "a negative or NaN IP3 is no IP3");
@@ -275,8 +273,8 @@ fn influx() {
     assert(near(empty, RY_CALCIUM_PM_CA_LEAK + RY_CALCIUM_SOCE_MAX, 0.000000000000001) == 1
       && near(half, RY_CALCIUM_PM_CA_LEAK + 0.5 * RY_CALCIUM_SOCE_MAX, 0.000000000000001) == 1,
       "leak + SOCE_MAX empty, half of SOCE at K_ER");
-    var inf: f64 = _RY_INF;
-    var nan: f64 = _ry_nan();
+    var inf: f64 = F64_INFINITY;
+    var nan: f64 = F64_NAN;
     var at_inf: f64 = ry_plasma_membrane_influx(inf);
     var at_nan: f64 = ry_plasma_membrane_influx(nan);
     var at_neg: f64 = ry_plasma_membrane_influx(0.0 - 5.0);
@@ -358,8 +356,8 @@ fn hardening() {
     ry_calcium_config_default(&c);
     ry_calcium_state_default(&d);
     ry_calcium_flux_default(&zero);
-    var inf: f64 = _RY_INF;
-    var nan: f64 = _ry_nan();
+    var inf: f64 = F64_INFINITY;
+    var nan: f64 = F64_NAN;
     var k = 0;
     while (k < 4) {
         var dt: f64 = 0.0;

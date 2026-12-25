@@ -7,9 +7,7 @@
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 include "src/integrate.cyr"
@@ -120,8 +118,8 @@ fn validation() {
     var g2: f64 = c.akt_raf_inhibition;
     var g3: f64 = c.ca_ras_crosstalk;
     assert(g1 == 0.0 && g2 == 0.0 && g3 == 0.0, "every crosstalk gain defaults to 0");
-    var nan: f64 = _ry_nan();
-    var inf: f64 = _RY_INF;
+    var nan: f64 = F64_NAN;
+    var inf: f64 = F64_INFINITY;
     var refused = 0;
     var k = 0;
     while (k < 5) {
@@ -238,8 +236,8 @@ fn hardening() {
     var zero_in: RySignalingInput;
     var f: RySignalingFlux;
     var zero: RySignalingFlux;
-    var nan: f64 = _ry_nan();
-    var inf: f64 = _RY_INF;
+    var nan: f64 = F64_NAN;
+    var inf: f64 = F64_INFINITY;
     ry_signaling_config_default(&c);
     c.ca_ras_crosstalk = 1.0;
     c.ras_pi3k_crosstalk = 1.0;

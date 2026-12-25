@@ -8,9 +8,7 @@
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/mathx_data.cyr"
 include "src/mathx.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/guard.cyr"
 include "src/integrate.cyr"
@@ -29,8 +27,8 @@ fn near(a: f64, b: f64, tol: f64) {
 
 # NaN (k 0), +inf (1), -inf (2): the non-finite values of Rust's hardening tests.
 fn nonfinite(k): f64 {
-    if (k == 0) { return _ry_nan(); }
-    var inf: f64 = _RY_INF;
+    if (k == 0) { return F64_NAN; }
+    var inf: f64 = F64_INFINITY;
     if (k == 1) { return inf; }
     return -inf;
 }
@@ -155,25 +153,25 @@ fn validation() {
     assert_eq(is_ok(t3), 1, "the default config validates");
     # Rust's ten cases: hk_vmax NaN, pk_vmax inf, hk_km_glucose 0, hk_ki_g6p 0, pfk_atp_half_inhibition 0, tpi_km_r 0,
     # pk_f16bp_ka 0, pfk_hill_n NaN, pk_f16bp_max_activation 0.5 and NaN.
-    var inf: f64 = _RY_INF;
-    assert_eq(cfg_ok_with(0, _ry_nan()), 0, "hk_vmax NaN");
+    var inf: f64 = F64_INFINITY;
+    assert_eq(cfg_ok_with(0, F64_NAN), 0, "hk_vmax NaN");
     assert_eq(cfg_ok_with(33, inf), 0, "pk_vmax inf");
     assert_eq(cfg_ok_with(1, 0.0), 0, "hk_km_glucose 0");
     assert_eq(cfg_ok_with(2, 0.0), 0, "hk_ki_g6p 0");
     assert_eq(cfg_ok_with(10, 0.0), 0, "pfk_atp_half_inhibition 0");
     assert_eq(cfg_ok_with(18, 0.0), 0, "tpi_km_r 0");
     assert_eq(cfg_ok_with(36, 0.0), 0, "pk_f16bp_ka 0");
-    assert_eq(cfg_ok_with(9, _ry_nan()), 0, "pfk_hill_n NaN");
+    assert_eq(cfg_ok_with(9, F64_NAN), 0, "pfk_hill_n NaN");
     assert_eq(cfg_ok_with(37, 0.5), 0, "pk_f16bp_max_activation 0.5");
-    assert_eq(cfg_ok_with(37, _ry_nan()), 0, "pk_f16bp_max_activation NaN");
+    assert_eq(cfg_ok_with(37, F64_NAN), 0, "pk_f16bp_max_activation NaN");
     # The order picks the error: the Vmax first, then the divisors, then the fold change.
     ry_glycolysis_config_default(&c);
-    c.hk_km_glucose = _ry_nan();
+    c.hk_km_glucose = F64_NAN;
     c.pk_vmax = -1.0;
     var t4, v4 = ry_glycolysis_config_validate(&c);
     assert_eq(v4, RY_ERR_NEGATIVE_CONCENTRATION, "a Vmax is checked before a Km");
     ry_glycolysis_config_default(&c);
-    c.pk_f16bp_max_activation = _ry_nan();
+    c.pk_f16bp_max_activation = F64_NAN;
     c.pk_f16bp_ka = 0.0;
     var t5, v5 = ry_glycolysis_config_validate(&c);
     assert_eq(v5, RY_ERR_INVALID_PARAMETER, "a divisor is checked before the fold change");
@@ -277,9 +275,9 @@ fn hardening() {
         var atp: f64 = 6.0;
         var adp: f64 = 0.5;
         var nad: f64 = 700.0;
-        if (j == 0) { atp = _ry_nan(); }
-        if (j == 1) { adp = _ry_nan(); }
-        if (j == 2) { nad = _ry_nan(); }
+        if (j == 0) { atp = F64_NAN; }
+        if (j == 1) { adp = F64_NAN; }
+        if (j == 2) { nad = F64_NAN; }
         if (j == 3) {
             atp = nonfinite(1);
             adp = -1.0;
@@ -379,14 +377,14 @@ fn network() {
     _ry_glycolysis_state_tick_regulated(&t, &c, 6.0, 0.5, 700.0, 2.0, 0.1, &g);
     assert(memeq(&f, &g, 120) == 1, "a modifier above 1 is clamped to 1");
     ry_glycolysis_state_default(&t);
-    _ry_glycolysis_state_tick_regulated(&t, &c, 6.0, 0.5, 700.0, _ry_nan(), 0.1, &g);
+    _ry_glycolysis_state_tick_regulated(&t, &c, 6.0, 0.5, 700.0, F64_NAN, 0.1, &g);
     var nan_rate: f64 = g.rate_pfk;
     assert(nan_rate == 0.0, "a NaN modifier counts as 0");
     var one: f64 = _ry_glycolysis_gapdh_nad_factor(700.0);
     assert(near(one, 1.0, 0.000000000000001), "the GAPDH factor is 1 at the resting ratio");
     var low: f64 = _ry_glycolysis_gapdh_nad_factor(0.5);
     assert(low > 0.0 && low < one, "lower but running at a low ratio (the Pasteur mode)");
-    var none: f64 = _ry_glycolysis_gapdh_nad_factor(_ry_nan());
+    var none: f64 = _ry_glycolysis_gapdh_nad_factor(F64_NAN);
     assert(none == 0.0, "a NaN ratio gives 0");
     # accumulate: two half steps sum to the amounts, and the rates weighted by ½ average.
     var total: RyGlycolysisFlux;
@@ -413,7 +411,7 @@ fn events() {
     ry_glycolysis_config_default(&c);
     ry_glycolysis_state_tick(&s, &c, 6.0, 0.5, 700.0, 0.01, &f);
     assert_eq(_ev_is("rasayan::glycolysis: glycolysis_tick dt=0.01 atp=6 adp=0.5 glucose=5"), 1, "glycolysis_tick");
-    ry_glycolysis_state_tick(&s, &c, _ry_nan(), -1.0, 700.0, 0.01, &f);
+    ry_glycolysis_state_tick(&s, &c, F64_NAN, -1.0, 700.0, 0.01, &f);
     assert_eq(_ev_is("rasayan::glycolysis: glycolysis_tick dt=0.01 atp=0 adp=0 glucose=4.999150045330916"), 1,
       "the sanitized cofactors");
     _ev_len = 0;

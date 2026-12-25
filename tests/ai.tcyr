@@ -9,7 +9,6 @@
 
 include "src/constants.cyr"
 include "src/constants_private.cyr"
-include "src/fmtf.cyr"
 include "src/error.cyr"
 include "src/logging.cyr"
 include "src/json.cyr"
@@ -192,6 +191,138 @@ fn hardening() {
     return 0;
 }
 
+# hoosh's answer to an infer request with body `doc` (a C string), read as `infer` reads it for "llama3": 0 for
+# Ok(0), else the error code.
+fn infer_code(doc, r: *RyInferenceResponse): i64 {
+    var t, v = _ry_ai_infer_parse_a(default_alloc(), 200, doc, strlen(doc), "llama3", r);
+    if (is_err_result(t) == 1) { return v; }
+    return 0;
+}
+
+# An answer's fields given twice (serde's "duplicate field"), and what an answer's other members may hold.
+fn answers() {
+    test_group("ai: an answer's members");
+    var r: RyInferenceResponse;
+    assert_eq(infer_code("{\"choices\":[],\"usage\":{\"total_tokens\":4294967295}}", &r), 0, "an answer, no model");
+    assert(same(r.model, "llama3") == 1 && r.total_tokens == 4294967295, "the model asked for, and u32::MAX kept");
+    assert_eq(infer_code("{\"choices\":[],\"id\":1,\"id\":2,\"x\":[1e400]}", &r), 0, "members serde ignores");
+    assert_eq(infer_code("{\"choices\":[],\"choices\":[]}", &r), RY_ERR_PROVIDER, "choices twice");
+    assert_eq(infer_code("{\"choices\":[],\"model\":\"m\",\"model\":\"m\"}", &r), RY_ERR_PROVIDER, "model twice");
+    assert_eq(infer_code("{\"choices\":[],\"model\":null,\"model\":null}", &r), RY_ERR_PROVIDER, "a null model twice");
+    assert_eq(infer_code("{\"choices\":[],\"usage\":null,\"usage\":null}", &r), RY_ERR_PROVIDER, "usage twice");
+    assert_eq(infer_code("{\"choices\":[],\"usage\":{\"total_tokens\":1,\"total_tokens\":1}}", &r), RY_ERR_PROVIDER,
+      "a token count twice");
+    assert_eq(infer_code("{\"choices\":[{\"message\":{\"content\":\"a\",\"content\":\"a\"}}]}", &r), RY_ERR_PROVIDER,
+      "content twice");
+    var m: RyModelInfo;
+    var one = "{\"data\":[{\"id\":\"llama3\",\"owned_by\":\"o\",\"created\":1,\"created\":2}]}";
+    var t1, n1 = _ry_ai_models_parse_a(default_alloc(), 200, one, strlen(one), &m, 1);
+    assert(is_err_result(t1) == 0 && n1 == 1 && same(m.provider, "o") == 1, "a model list");
+    var two = "{\"data\":[{\"id\":\"llama3\",\"owned_by\":\"o\",\"owned_by\":\"o\"}]}";
+    var t2, n2 = _ry_ai_models_parse_a(default_alloc(), 200, two, strlen(two), &m, 1);
+    assert(is_err_result(t2) == 1 && n2 == RY_ERR_PROVIDER, "owned_by twice");
+    return 0;
+}
+
+# Request bodies on small arenas, for questions of 0 to 63 characters: 0 when the body does not fit, never a body with
+# its end left out.
+fn body_memory() {
+    test_group("ai: a body that does not fit is refused");
+    var text = "0123456789abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQ";
+    var turn: RyMessage;
+    turn.role = RY_ROLE_USER;
+    var refused = 0;
+    var held = 0;
+    var cut = 0;
+    var k = 0;
+    while (k < 64) {
+        turn.content = text + k;
+        var whole = _ry_ai_chat_body_a(default_alloc(), "llama3", 0, &turn, 1);
+        var n = 128;
+        while (n <= 1024) {
+            var b = _ry_ai_chat_body_a(arena_allocator(n), "llama3", 0, &turn, 1);
+            if (b == 0) { refused = refused + 1; }
+            elif (same(b, whole) == 1) { held = held + 1; }
+            else { cut = cut + 1; }
+            n = n + 32;
+        }
+        k = k + 1;
+    }
+    assert(refused > 0 && held > 0, "some arenas are too small and some are not");
+    assert_eq(cut, 0, "no body is cut short");
+    return 0;
+}
+
+# ── an allocator that refuses one request ── its state: the requests so far, and the number of the one to refuse
+
+fn _once_alloc(st, size) {
+    var n = load64(st) + 1;
+    store64(st, n);
+    if (n == load64(st + 8)) { return 0; }
+    return alloc(size);
+}
+
+fn _once_realloc(st, old, old_size, new_size) {
+    var p = _once_alloc(st, new_size);
+    if (p == 0) { return 0; }
+    var n = old_size;
+    if (new_size < n) { n = new_size; }
+    memcpy(p, old, n);
+    return p;
+}
+
+fn _once_free(st, p) {
+    return 0;
+}
+
+fn _once_reset(st) {
+    return 0;
+}
+
+# Request bodies on an allocator that refuses one request and grants every later one, for each request a body makes. The
+# 64 lengths of the question (then of the system prompt) move the end of the text's buffer over every piece that follows
+# it, so that each is refused once while the rest fits: the body is 0, never one with that piece left out.
+fn body_refused_once() {
+    test_group("ai: a body that met a refusal is refused");
+    var text = "0123456789abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQ";
+    var turn: RyMessage;
+    turn.role = RY_ROLE_USER;
+    var st[16];
+    var al = allocator_new(&_once_alloc, &_once_realloc, &_once_free, &_once_reset, &st);
+    var refused = 0;
+    var whole = 0;
+    var wrong = 0;
+    var k = 0;
+    while (k < 128) {
+        var system = 0;
+        turn.content = text + (k & 63);
+        if (k >= 64) {
+            system = text + (k & 63);
+            turn.content = "q";
+        }
+        var want = _ry_ai_chat_body_a(default_alloc(), "llama3", system, &turn, 1);
+        var at = 1;
+        var met = 1;
+        while (met == 1) {
+            store64(&st, 0);
+            store64(&st + 8, at);
+            var b = _ry_ai_chat_body_a(al, "llama3", system, &turn, 1);
+            if (load64(&st) < at) {
+                met = 0;
+                if (b != 0 && same(b, want) == 1) { whole = whole + 1; }
+            }
+            elif (b == 0) { refused = refused + 1; }
+            else { wrong = wrong + 1; }
+            at = at + 1;
+        }
+        k = k + 1;
+    }
+    assert_eq(whole, 128, "every body is whole when nothing is refused");
+    assert(refused >= 256, "each body met at least two refusals: the builder's and a growth's");
+    assert_eq(wrong, 0, "no body leaves out the piece whose memory was refused");
+    return 0;
+}
+
 # Runs the ai suite.
 fn main() {
     alloc_init();
@@ -200,6 +331,9 @@ fn main() {
     unreachable();
     events();
     hardening();
+    answers();
+    body_memory();
+    body_refused_once();
     return assert_summary();
 }
 

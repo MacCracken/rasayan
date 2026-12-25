@@ -4,7 +4,7 @@
 # Reserves are fractions of the resting, well-fed muscle store; exertion in MET; BioenergyState's time step in
 # minutes. Every operation is in Rust's order: tests/golden/energy.tsv compares each function with the oracle's at
 # ≤ 2 ulp where only + − × ÷ run (class B, expected 0), at 0 ulp against the corrected oracle where a tick's
-# phosphocreatine activation calls `exp_m1` (class C, ADR 0003: `_ry_cr_expm1`), bit for bit over the trajectory
+# phosphocreatine activation calls `exp_m1` (class C, ADR 0003: `ganita_f64_expm1_cr`), bit for bit over the trajectory
 # scripts (class T), and sharira 1.1.0's per-tick call shape on its own rows (`sharira::MetabolicCoupling::tick`).
 #
 # The Cyrius forms (ADR 0002 rows 7, 10):
@@ -52,14 +52,10 @@ fn ry_bioenergy_state_validate(p: *RyBioenergyState): Result {
     var gly: f64 = p.glycogen;
     var met: f64 = p.met;
     var thr: f64 = p.anaerobic_threshold;
-    var t1, v1 = _ry_guard_fraction("phosphocreatine", pcr);
-    if (is_err_result(t1) == 1) { return Err(v1); }
-    var t2, v2 = _ry_guard_fraction("glycogen", gly);
-    if (is_err_result(t2) == 1) { return Err(v2); }
-    var t3, v3 = _ry_guard_at_least("met", met, 1.0);
-    if (is_err_result(t3) == 1) { return Err(v3); }
-    var t4, v4 = _ry_guard_at_least("anaerobic_threshold", thr, 1.0);
-    if (is_err_result(t4) == 1) { return Err(v4); }
+    _ry_guard_fraction("phosphocreatine", pcr)?;
+    _ry_guard_fraction("glycogen", gly)?;
+    _ry_guard_at_least("met", met, 1.0)?;
+    _ry_guard_at_least("anaerobic_threshold", thr, 1.0)?;
     return Ok(0);
 }
 
@@ -89,7 +85,7 @@ fn ry_bioenergy_state_set_exertion(p: *RyBioenergyState, met: f64) {
         _ry_trace_f1("rasayan::energy", "set_exertion", "met", met);
     }
     var c: f64 = _ry_guard_conc(met);
-    var r: f64 = _ry_max(c, 1.0);
+    var r: f64 = f64_max(c, 1.0);
     p.met = r;
     return 0;
 }
@@ -138,7 +134,7 @@ fn ry_bioenergy_state_energy_available(p: *RyBioenergyState): f64 {
     var pcr: f64 = p.phosphocreatine;
     var gly: f64 = p.glycogen;
     var x: f64 = pcr * 0.3 + gly * 0.7;
-    var r: f64 = _ry_clamp(x, 0.0, 1.0);
+    var r: f64 = f64_clamp(x, 0.0, 1.0);
     return r;
 }
 
@@ -199,7 +195,7 @@ fn ry_met_from_power(mechanical_power_w: f64, body_mass_kg: f64): f64 {
         vo2 = vo2 + add;
     }
     var m: f64 = vo2 / RY_ENERGY_MET_O2_RATE;
-    var r: f64 = _ry_max(m, 1.0);
+    var r: f64 = f64_max(m, 1.0);
     return r;
 }
 
